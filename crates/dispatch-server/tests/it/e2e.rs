@@ -1,5 +1,6 @@
 //! The phase's done-check, with the real binaries: a server, and real
-//! dispatch-core cores linked to it through `dispatch-server bridge`. Two
+//! dispatch-core cores signed in with their own `server login` and linked
+//! to it over their own WebSocket (`machine add --server`). Two
 //! people share a board through the server and cannot both claim a task;
 //! the server's files and its log hold no readable content; a core that
 //! vanishes is marked silent in the team's line.
@@ -153,6 +154,16 @@ async fn two_people_share_a_board_through_the_server_that_cannot_read_it() {
     // The log names methods and ids, never content, tokens or secrets.
     let log = std::fs::read_to_string(&server.log).unwrap();
     assert!(log.contains("method=sealed.submit"), "{log}");
+    // Each core proved its key device on its own link once on the list.
+    let proved = log
+        .lines()
+        .filter(|l| l.contains("method=link.prove") && l.contains("outcome=ok"))
+        .count();
+    assert!(proved >= 2, "both cores proved their key device: {log}");
+    assert!(
+        !log.contains("method=machine.whoami"),
+        "a core never asks a server its machine id"
+    );
     let key_secret = key_link.rsplit('#').next().unwrap();
     let invite_token = join.trim_start_matches("/join/");
     for leak in [

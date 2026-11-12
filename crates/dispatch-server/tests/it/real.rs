@@ -106,21 +106,29 @@ impl Drop for ServerProcess {
 pub struct Core {
     home: tempfile::TempDir,
     pub folder: tempfile::TempDir,
-    token_file: PathBuf,
 }
 
 impl Core {
     pub fn new() -> Core {
-        let home = tempfile::Builder::new()
-            .prefix("dsc-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let token_file = home.path().join("server.token");
         Core {
-            home,
+            home: tempfile::Builder::new()
+                .prefix("dsc-")
+                .tempdir_in("/tmp")
+                .unwrap(),
             folder: tempfile::Builder::new().prefix("proj-").tempdir().unwrap(),
-            token_file,
         }
+    }
+
+    /// Where `server login` keeps this core's token for `url`: a private
+    /// file in the core's own state, named for the server's host.
+    fn token_file(&self, url: &str) -> PathBuf {
+        let host = url
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .replace(':', "_");
+        self.home
+            .path()
+            .join(format!("test/keys/server-{host}.token"))
     }
 
     fn command(&self) -> Command {
@@ -147,12 +155,12 @@ impl Core {
         serde_json::from_slice(&out.stdout).unwrap()
     }
 
-    /// Sign this core in to `team`, approved in `browser`.
+    /// Sign this core in to `team` with its own `server login`, approved in
+    /// `browser`. Returns the device token it kept.
     pub async fn sign_in(&self, url: &str, browser: &mut Browser, team: &str) -> String {
-        let mut login = Command::new(SERVER)
-            .args(["login", "--server", url, "--token-file"])
-            .arg(&self.token_file)
-            .args(["--client", "laptop"])
+        let mut login = self
+            .command()
+            .args(["server", "login", url, "--client", "laptop"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -176,25 +184,12 @@ impl Core {
             .await;
         assert!(page.body.contains("Approved"), "{}", page.body);
         assert!(login.wait().unwrap().success());
-        std::fs::read_to_string(&self.token_file).unwrap()
+        std::fs::read_to_string(self.token_file(url)).unwrap()
     }
 
-    /// Add the server as a machine through the bridge, and wait for it.
+    /// Link the core to the server over its own WebSocket, and wait for it.
     pub fn add_server(&self, url: &str) {
-        let token_file = self.token_file.to_str().unwrap();
-        let mut add = self.command();
-        add.args(["machine", "add", "team"]);
-        for word in [
-            SERVER,
-            "bridge",
-            "--server",
-            url,
-            "--token-file",
-            token_file,
-        ] {
-            add.args(["--command", word]);
-        }
-        assert!(add.arg("--json").output().unwrap().status.success());
+        self.run(&["machine", "add", "team", "--server", url]);
         wait_until("the server to be reachable", || {
             self.run(&["machine", "list"])["machines"][0]["status"]["state"] == "up"
         });
