@@ -243,3 +243,61 @@ async fn one_core_leads_and_another_takes_over_when_it_stops() {
     let log = std::fs::read_to_string(&server.log).unwrap();
     assert!(log.contains("method=presence.willing"), "{log}");
 }
+
+/// The sessions `core` lists, ended ones included.
+fn sessions(core: &Core) -> Vec<Value> {
+    core.run(&["call", "session.list", r#"{"ended":true}"#])["sessions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn teammates_see_each_others_sessions_through_the_server() {
+    let server = ServerProcess::start();
+    let url = server.url.clone();
+    let mut a = link_alice(&url).await;
+    let (bobs, ..) = join_bob(&url, &mut a).await;
+    let (alice, id) = (&a.core, a.id.clone());
+    let alice_machine = machine_id(alice);
+
+    // A terminal of Alice's holds the shared task: Bob's core lists it,
+    // with her machine, and nothing on his side can act on it.
+    let terminal = alice.run(&["call", "terminal.run", r#"{"argv":["sleep","300"]}"#]);
+    let session = terminal["id"].as_str().unwrap().to_owned();
+    alice.run(&["task", "claim", &id, "--holder", &session]);
+    let theirs = || {
+        sessions(&bobs)
+            .into_iter()
+            .find(|s| s["machine"] == alice_machine && s["task"] == id.as_str())
+    };
+    wait_until("bob to see alice's session", || theirs().is_some());
+    let seen = theirs().unwrap();
+    assert!(
+        seen["id"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("/{session}"))
+    );
+    let refused = bobs.try_run(&[
+        "call",
+        "terminal.kill",
+        &json!({ "terminal": seen["id"] }).to_string(),
+    ]);
+    assert!(!refused.status.success(), "bob cannot end alice's terminal");
+
+    // It ends on Alice's machine; Bob sees it end.
+    alice.run(&[
+        "call",
+        "terminal.kill",
+        &json!({ "terminal": session }).to_string(),
+    ]);
+    wait_until("bob to see alice's session end", || {
+        theirs().is_some_and(|s| s["state"] == "ended")
+    });
+
+    // The server's files never name the session's machine: records go
+    // sealed.
+    let files = server.files();
+    assert!(!files.contains(alice_machine.as_str().unwrap()));
+}
