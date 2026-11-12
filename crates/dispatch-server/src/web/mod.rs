@@ -1,5 +1,6 @@
 //! The website and the device sign-in API.
 
+mod billing;
 mod device;
 pub mod pages;
 mod sign_in;
@@ -22,6 +23,7 @@ pub fn routes() -> Router<Arc<App>> {
         .merge(sign_in::routes())
         .merge(teams::routes())
         .merge(device::routes())
+        .merge(billing::routes())
 }
 
 /// A cookie's value from the request.
@@ -76,7 +78,4 @@ pub fn to_sign_in(next: &str) -> Response {
     Redirect::to(&format!("/?next={}", crate::auth::encode(next))).into_response()
 }
 
-/// The billing part of a team's page, for its admins.
-pub fn billing_section(_app: &App, _team: &crate::accounts::Team) -> String {
-    String::new()
-}
+pub use billing::{notice as billing_notice, section as billing_section};

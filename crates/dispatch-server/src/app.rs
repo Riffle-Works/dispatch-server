@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::accounts::Accounts;
 use crate::auth::Providers;
+use crate::billing::{Billing, Standing};
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::home::{Fact, Homes, Notice};
@@ -20,6 +21,7 @@ pub struct App {
     pub homes: Homes,
     pub providers: Providers,
     pub clock: Clock,
+    pub billing: Option<Arc<dyn Billing>>,
     /// What `machine.whoami` answers: this server's id.
     pub server_id: String,
     pub started_ms: i64,
@@ -31,6 +33,8 @@ pub struct App {
 pub struct Deps {
     pub providers: Providers,
     pub clock: Clock,
+    /// The payment provider; `None` on a self-hosted server.
+    pub billing: Option<Arc<dyn Billing>>,
 }
 
 impl Deps {
@@ -39,6 +43,8 @@ impl Deps {
         Deps {
             providers: Providers::from_env(),
             clock: Clock::system(),
+            billing: crate::billing::stripe::Stripe::from_env()
+                .map(|s| Arc::new(s) as Arc<dyn Billing>),
         }
     }
 }
@@ -55,6 +61,7 @@ impl App {
             accounts,
             server_id,
             providers: deps.providers,
+            billing: deps.billing,
             clock: deps.clock,
         }))
     }
@@ -104,14 +111,63 @@ impl App {
         Ok(())
     }
 
-    /// How a team stands with its seats and payment, for its cores.
-    pub fn standing(&self, _team: &str) -> Result<Value, RpcError> {
-        Ok(json!({ "state": "ok" }))
+    /// How a team stands with its seats and payment. Notes when it was
+    /// first seen past its seats, so the grace runs from then.
+    pub fn standing(&self, team: &str) -> Result<Standing, RpcError> {
+        let members = u32::try_from(self.accounts.members(team)?.len()).unwrap_or(u32::MAX);
+        let record = self.accounts.billing(team)?;
+        let now = self.clock.now();
+        let standing = crate::billing::standing(
+            self.billing.is_some(),
+            members,
+            self.config.free_seats,
+            &record,
+            record.over_since_ms,
+            now,
+        );
+        let over =
+            self.billing.is_some() && members > self.config.free_seats.max(record.paid_seats);
+        match (over, record.over_since_ms) {
+            (true, None) => self.accounts.set_over_since(team, Some(now))?,
+            (false, Some(_)) => self.accounts.set_over_since(team, None)?,
+            _ => {}
+        }
+        Ok(standing)
+    }
+
+    /// The standing as cores read it (`server.standing`).
+    pub fn standing_value(&self, team: &str) -> Result<Value, RpcError> {
+        Ok(serde_json::to_value(self.standing(team)?).unwrap_or_else(|_| json!({})))
     }
 
     /// Refused when the team's hosted service is paused for payment.
-    pub fn may_write(&self, _team: &str) -> Result<(), RpcError> {
-        Ok(())
+    /// Reading, exporting and managing devices never are.
+    pub fn may_write(&self, team: &str) -> Result<(), RpcError> {
+        match self.standing(team)? {
+            Standing::Paused { why, .. } => Err(RpcError::new(
+                kernel::rpc::ErrorKind::Forbidden,
+                format!("this team's hosted service is paused ({why}); nothing was deleted"),
+            )
+            .hint("An admin can pay on the team's page, or export the team and host it.")),
+            _ => Ok(()),
+        }
+    }
+
+    /// Set the subscription's seats to the member count, when there is one.
+    pub async fn sync_seats(&self, team: &str) -> Result<(), String> {
+        let Some(billing) = &self.billing else {
+            return Ok(());
+        };
+        let record = self.accounts.billing(team).map_err(|e| e.message)?;
+        let (Some(subscription), Some(item)) = (record.subscription, record.item) else {
+            return Ok(());
+        };
+        let members = self.accounts.members(team).map_err(|e| e.message)?.len();
+        let seats = u32::try_from(members).unwrap_or(u32::MAX);
+        if seats == record.paid_seats {
+            return Ok(());
+        }
+        billing.set_seats(&subscription, &item, seats).await
     }
 }
 

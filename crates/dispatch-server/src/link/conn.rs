@@ -205,7 +205,7 @@ impl Conn {
             "core.status" => return Ok(Answered::Here(self.status())),
             "machine.whoami" => return Ok(Answered::Here(json!({ "id": self.app.server_id }))),
             "server.standing" => {
-                return Ok(Answered::Here(self.app.standing(&self.device.team)?));
+                return Ok(Answered::Here(self.app.standing_value(&self.device.team)?));
             }
             m if home_method(m) => {}
             m => {

@@ -63,7 +63,10 @@ async fn create(State(app): State<Arc<App>>, headers: HeaderMap, Form(f): Fields
     };
     let name = f.get("name").map_or("", String::as_str);
     match app.accounts.create_team(name, &user.id) {
-        Ok(team) => Redirect::to(&format!("/teams/{}", team.id)).into_response(),
+        Ok(team) => {
+            sync_seats(&app, &team.id);
+            Redirect::to(&format!("/teams/{}", team.id)).into_response()
+        }
         Err(e) => pages::error(Some(&user), &e),
     }
 }
@@ -91,7 +94,8 @@ pub fn link_steps(app: &App, team: &Team) -> String {
 fn team_body(app: &App, user: &User, team: &Team, role: Role) -> Result<String, RpcError> {
     let admin = role == Role::Admin;
     let path = format!("/teams/{}", team.id);
-    let mut body = String::from("<h2>Members</h2><table>");
+    let mut body = crate::web::billing_notice(app, team);
+    body.push_str("<h2>Members</h2><table>");
     for m in app.accounts.members(&team.id)? {
         let remove = if admin && m.user.id != user.id {
             button(&format!("{path}/remove"), "Remove", &[("user", &m.user.id)])
@@ -209,9 +213,25 @@ async fn remove(
     let target = f.get("user").cloned().unwrap_or_default();
     let done = admin_of(&app, &user, &id).and_then(|team| app.remove_member(&team.id, &target));
     match done {
-        Ok(()) => Redirect::to(&format!("/teams/{id}")).into_response(),
+        Ok(()) => {
+            sync_seats(&app, &id);
+            Redirect::to(&format!("/teams/{id}")).into_response()
+        }
         Err(e) => pages::error(Some(&user), &e),
     }
+}
+
+/// Bring the subscription's seats to the member count, in the background.
+fn sync_seats(app: &Arc<App>, team: &str) {
+    let (app, team) = (app.clone(), team.to_owned());
+    tokio::spawn(async move {
+        if app.sync_seats(&team).await.is_err() {
+            crate::log::line(
+                "billing.seats_failed",
+                &[("team", crate::log::Field::Word(&team))],
+            );
+        }
+    });
 }
 
 async fn revoke(
@@ -278,7 +298,10 @@ async fn join(
         return to_sign_in(&format!("/join/{token}"));
     };
     match app.accounts.accept_invite(&token, &user.id) {
-        Ok(team) => Redirect::to(&format!("/teams/{}", team.id)).into_response(),
+        Ok(team) => {
+            sync_seats(&app, &team.id);
+            Redirect::to(&format!("/teams/{}", team.id)).into_response()
+        }
         Err(e) => pages::error(Some(&user), &e),
     }
 }

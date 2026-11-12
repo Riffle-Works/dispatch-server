@@ -23,6 +23,8 @@ pub struct Config {
     /// Messages a second a connection may send, and in one burst.
     pub rate_per_s: u32,
     pub rate_burst: u32,
+    /// Seats a hosted team has without paying (`DISPATCH_FREE_SEATS`).
+    pub free_seats: u32,
 }
 
 impl Config {
@@ -37,6 +39,7 @@ impl Config {
             silence_ms: crate::home::presence::SILENCE_MS,
             rate_per_s: 50,
             rate_burst: 200,
+            free_seats: 0,
         }
     }
 
@@ -68,6 +71,12 @@ impl Config {
             },
             rate_per_s: 50,
             rate_burst: 200,
+            free_seats: match var("DISPATCH_FREE_SEATS") {
+                Some(v) => v
+                    .parse()
+                    .map_err(|_| format!("DISPATCH_FREE_SEATS `{v}` is not a number"))?,
+                None => 0,
+            },
         })
     }
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use dispatch_server::auth::Providers;
 use dispatch_server::auth::fake::Fake;
+use dispatch_server::billing::Billing;
 use dispatch_server::clock::Clock;
 use dispatch_server::{Config, Deps, Running};
 
@@ -15,8 +16,9 @@ pub struct Server {
     pub data: tempfile::TempDir,
 }
 
-pub fn deps(clock: Clock) -> Deps {
+pub fn deps(clock: Clock, billing: Option<Arc<dyn Billing>>) -> Deps {
     Deps {
+        billing,
         providers: Providers::default()
             .with(Arc::new(Fake { name: "github" }))
             .with(Arc::new(Fake { name: "linear" })),
@@ -36,10 +38,21 @@ impl Server {
 
     /// Start with the config changed by `edit` and the given clock.
     pub async fn start_full(edit: impl FnOnce(&mut Config), clock: Clock) -> Server {
+        Server::start_billed(edit, clock, None).await
+    }
+
+    /// Start with a payment provider, as a hosted server.
+    pub async fn start_billed(
+        edit: impl FnOnce(&mut Config),
+        clock: Clock,
+        billing: Option<Arc<dyn Billing>>,
+    ) -> Server {
         let data = tempfile::tempdir().unwrap();
         let mut config = Config::local(data.path().to_path_buf());
         edit(&mut config);
-        let running = dispatch_server::start(config, deps(clock)).await.unwrap();
+        let running = dispatch_server::start(config, deps(clock, billing))
+            .await
+            .unwrap();
         Server { running, data }
     }
 
