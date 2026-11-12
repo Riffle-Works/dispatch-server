@@ -1,0 +1,104 @@
+# Legal drafts
+
+Drafts of the hosted service's privacy policy (`privacy.md`) and terms of
+service (`terms.md`), written 2026-11-12 from this repository's code and docs
+and from `dispatch-core`'s spec and key design. **Neither is in force.** Both
+need Wyat's decisions below and a lawyer's review before they are published.
+
+Placeholders in square brackets (`[LEGAL ENTITY NAME]`, `[ADDRESS]`,
+`[CONTACT EMAIL]`, `[EFFECTIVE DATE]`, `[GOVERNING LAW]`, and so on) are left
+for those decisions.
+
+## Every "Decide:" item
+
+### Both documents
+
+1. The legal entity name, address, contact email and effective date.
+2. Minimum age (commonly 13, or 16 in parts of the EU), and whether the service
+   is for business use only.
+3. How we notify users of changes, and how much notice. We keep no email
+   address, so today the channels are the team page and what a core shows
+   from the server.
+
+### Privacy policy
+
+4. Whether the desktop app, the dispatch.foo website or the marketing site need
+   their own policy or a section here (crash reports, update checks,
+   analytics).
+5. Whether Linear's `read` scope (used once for the viewer's id and name, then
+   revoked) is the narrowest available and described accurately.
+6. What Railway's edge logs (IP addresses, request details) and for how long.
+7. How long the service's own request logs are kept.
+8. Whether and how often the hosted service is backed up, where, and for how
+   long; a deleted team survives in earlier backups until they expire.
+9. Whether to sweep, after a set time, the records that today live for the
+   life of the team: connection facts, signed-out device records, used
+   invites, expired web sessions and expired sign-in codes.
+10. How long a paused, unpaid team's sealed data is kept before deletion
+    (today: forever).
+11. Whether the subprocessor list (Railway, Stripe, GitHub, Linear) is
+    complete (DNS, support email, error monitoring), and which region Railway
+    hosts the data in.
+12. How we answer legal requests for data, and whether we tell affected users.
+13. Whether to keep the sale-or-merger clause and its wording.
+14. Self-service gaps: no way today for a member to leave a team on their own,
+    to delete their account, or to download their own account data. Build them
+    or handle by email, and decide what happens to a deleted person's handle
+    and provider ids.
+15. Whether deleting a team should also cancel its Stripe subscription (today
+    it does not). Also in the terms.
+16. Which legal rights to list (GDPR / UK GDPR, California), legal bases for
+    processing, supervisory-authority wording, and whether an EU or UK
+    representative is needed.
+17. Whether to describe the encryption before the key design's outside review
+    (`dispatch-core` `docs/decisions/keys.md`), and how to report security
+    issues.
+
+### Terms of service
+
+18. How people accept the terms: the sign-in page links to neither document
+    today.
+19. Price per seat, currency, billing period, and sales tax or VAT.
+20. Free seats (`DISPATCH_FREE_SEATS`, default 0) and whether there is a free
+    trial.
+21. Refunds, including prorated seats and a team deleted mid-period.
+22. How long a paused team's data is kept (same as 10).
+23. Additional prohibited uses (malware, sanctions) and an abuse-report
+    process.
+24. What we may do with a team or account that breaks the terms, given that we
+    cannot inspect content.
+25. Confirm `dispatch-core`'s license (Apache-2.0 in its repository) and
+    whether the desktop app needs its own terms.
+26. Any uptime, backup or support commitment, for example for paying teams or a
+    dedicated instance.
+27. Notice before shutting the service down, with export kept available.
+28. The liability cap (the `[12]` months and `[AMOUNT]`), a customer
+    indemnity, and how consumer law limits these clauses.
+29. The notice and export window before ending a team's access, and what
+    happens to its data afterwards.
+30. Governing law, venue, arbitration and a class action waiver.
+
+## Facts the drafts rely on
+
+Checked in the code on 2026-11-12. If any changes, the drafts must change too.
+
+- Sign-in: GitHub `read:user`, Linear `read` (PKCE, token revoked at once);
+  only the provider's id, login and name are kept (`src/auth/`). No email.
+- Secrets (web sessions, invites, device codes and tokens) are stored as
+  SHA-256 hashes (`src/accounts/mod.rs`). Web sessions last 30 days, membership
+  invites 7 days, device codes 15 minutes.
+- Run logs are deleted after 30 days by an hourly sweep
+  (`src/home/runlog.rs`, `src/sweep.rs`). Nothing else expires on its own.
+- Silence is two minutes without a message (`src/home/presence.rs`);
+  connected, silent, removed, revoked and lead facts are written in the clear
+  to `line.db` and kept for the life of the team.
+- Billing keeps Stripe's customer, subscription and item ids, paid seats and
+  status (`src/billing/`). Grace is 14 days; paused teams can read, export and
+  change the device list; nothing is deleted for not paying.
+- The log (`src/log.rs`) holds only server-chosen words, ids and numbers: no
+  params, sealed values, tokens, cookies, queries, invite-link secrets or IP
+  addresses. Per-IP rate-limit counts live in memory only (`src/http/limits.rs`).
+- Export is admin-only and sealed; team delete removes the team's directory and
+  its accounts rows (`src/web/teams.rs`, `src/app.rs`). Account rows are never
+  deleted by any code path.
+- The server is Elastic-2.0 (`LICENSE`).
