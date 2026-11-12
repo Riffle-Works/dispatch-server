@@ -162,7 +162,7 @@ pub fn invalid(e: &keys::KeyError) -> RpcError {
     RpcError::invalid_params(format!("refused: {e}"))
 }
 
-/// Remember that the account device in `row` put `device` on the list.
+/// Remember that the account device in `row` proved it holds `device`.
 pub fn bind_keys_device(conn: &Connection, row: Option<i64>, device: &str) -> Result<(), RpcError> {
     if let Some(row) = row {
         conn.execute(

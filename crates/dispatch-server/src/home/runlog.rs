@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::Parts;
 use super::store::{Reply, hosted_team, json as to_json, parse};
+use super::verify::member_signed;
 
 /// How long a sealed run log is kept.
 pub const RETENTION_MS: i64 = 30 * 86_400_000;
@@ -64,6 +65,7 @@ fn append(ctx: &Ctx<'_>, parts: &Parts, p: &AppendParams) -> Result<Reply, RpcEr
         if hosted_team(w.conn())?.as_deref() != Some(sealed.header.team.as_str()) {
             return Err(RpcError::not_found("no such team here"));
         }
+        member_signed(w.conn(), &sealed.header.team, &sealed)?;
         let n: i64 = w.conn().query_row(
             "SELECT coalesce(max(n), 0) + 1 FROM run_logs WHERE run = ?1",
             [&p.run],

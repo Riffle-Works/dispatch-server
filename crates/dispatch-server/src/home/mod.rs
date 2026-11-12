@@ -14,6 +14,7 @@ pub mod presence;
 mod runlog;
 mod sealed;
 mod store;
+mod verify;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

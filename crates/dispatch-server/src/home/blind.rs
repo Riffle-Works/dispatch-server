@@ -2,8 +2,8 @@
 //! invites, answered exactly as dispatch-core's blind home answers them.
 //!
 //! The server adds one rule: a team's home hosts one key team, founded by the
-//! first device to call `team.host`. And it notes which account device put
-//! which key device on the list.
+//! first device to call `team.host`. And it notes which account device holds
+//! which key device, from what each connection signed.
 
 use std::sync::Arc;
 
@@ -124,7 +124,13 @@ fn append(ctx: &Ctx<'_>, parts: &Parts, p: &AppendParams) -> Result<Reply, RpcEr
                 json(&stored)?,
             ),
         )?;
-        if let Body::Admit { device, .. } = &stored.entry.body {
+        // A device admitting itself (with an invite credential) signed this
+        // fresh entry, so this connection holds it. A member admitting
+        // another device proves nothing about who will hold it; that device
+        // is bound when it first sends something it signed.
+        if let Body::Admit { device, .. } = &stored.entry.body
+            && stored.entry.by == device.id
+        {
             bind_keys_device(w.conn(), ctx.caller.session_row(), &device.id)?;
         }
         Ok(Reply::n(u64::try_from(n).unwrap_or(0)))

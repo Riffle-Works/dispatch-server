@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use kernel::methods::{Access, Ctx, MethodTable, method};
 use kernel::rpc::RpcError;
-use keys::roster;
 use keys::seal::Sealed;
 use rusqlite::OptionalExtension;
 use schemars::JsonSchema;
@@ -16,7 +15,8 @@ use serde_json::{Value, json};
 
 use super::Parts;
 use super::blind::TeamParams;
-use super::store::{Reply, chain, hosted, json as to_json, parse, project_team};
+use super::store::{Reply, bind_keys_device, hosted, json as to_json, parse, project_team};
+use super::verify::member_signed;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -94,41 +94,47 @@ fn hello(ctx: &Ctx<'_>, parts: &Parts, p: &HelloParams) -> Result<Reply, RpcErro
     Ok(reply)
 }
 
-/// Line up one sealed change. Its sender must be on the team's current
-/// device list: a removed device's changes stop here, not only at every
-/// other device.
+/// Line up one sealed change. It must be signed by a device on the team's
+/// current device list: a removed device's changes, or a member's id named
+/// by someone else, stop here, not only at every other device.
 fn submit(ctx: &Ctx<'_>, parts: &Parts, p: &SubmitParams) -> Result<Reply, RpcError> {
     let sealed = sealed_of(&p.sealed)?;
-    let member = ctx.kernel.read(|conn| {
+    ctx.kernel.read(|conn| {
         let team = project_team(conn, &p.project)?;
         if team != sealed.header.team || sealed.header.project != p.project {
             return Err(RpcError::not_found("no such sealed project for that team"));
         }
-        let list = roster::verify(&chain(conn, &team)?)
-            .map_err(|e| RpcError::internal(format!("the stored device list: {e}")))?;
-        Ok(list.device(&sealed.header.device).is_some())
+        member_signed(conn, &team, &sealed)
     })?;
-    if !member {
-        return Err(RpcError::new(
-            kernel::rpc::ErrorKind::Forbidden,
-            "that device is not on the team's device list",
-        ));
-    }
-    let n = parts.logs.with(&p.project, |log| {
-        log.submit(
+    let (n, fresh) = parts.logs.with(&p.project, |log| {
+        let submitted = log.submit(
             &sealed.header.outer,
             &sealed.header.device,
             parts.clock.now(),
             &p.sealed,
         )?;
-        Ok(log.last())
+        Ok((log.last(), !submitted.duplicate))
     })?;
+    // A new change signed by a key device proves this connection holds it.
+    // A resent one proves nothing: anyone in the team can read it back.
+    if fresh {
+        ctx.kernel.write(|w| {
+            bind_keys_device(w.conn(), ctx.caller.session_row(), &sealed.header.device)
+        })?;
+    }
     parts.notify("sealed.lined", &json!({ "project": p.project, "n": n }));
     Ok(Reply::n(n))
 }
 
 fn put_snapshot(ctx: &Ctx<'_>, parts: &Parts, p: &SnapshotParams) -> Result<Reply, RpcError> {
     let sealed = sealed_of(&p.sealed)?;
+    let last = parts.logs.with(&p.project, |log| Ok(log.last()))?;
+    if p.n > last {
+        return Err(RpcError::invalid_params(format!(
+            "a snapshot at {} is past the log's last entry, {last}",
+            p.n
+        )));
+    }
     ctx.kernel.write(|w| {
         let team = project_team(w.conn(), &p.project)?;
         if team != sealed.header.team
@@ -139,7 +145,8 @@ fn put_snapshot(ctx: &Ctx<'_>, parts: &Parts, p: &SnapshotParams) -> Result<Repl
                 "the snapshot is for another team, project or position",
             ));
         }
-        w.conn().execute(
+        member_signed(w.conn(), &team, &sealed)?;
+        let stored = w.conn().execute(
             "INSERT INTO hosted_snapshots (project, n, sealed, at_ms) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (project) DO UPDATE SET n = excluded.n, sealed = excluded.sealed,
                                                  at_ms = excluded.at_ms
@@ -151,11 +158,15 @@ fn put_snapshot(ctx: &Ctx<'_>, parts: &Parts, p: &SnapshotParams) -> Result<Repl
                 parts.clock.now(),
             ),
         )?;
+        if stored > 0 {
+            bind_keys_device(w.conn(), ctx.caller.session_row(), &sealed.header.device)?;
+        }
         Ok(Reply::n(p.n))
     })
 }
 
-/// Register the sealed projects' methods.
+/// Register the sealed projects' methods. A snapshot, too, must be signed by
+/// a member, and cannot claim a position the log has not reached.
 pub fn register(table: &mut MethodTable, parts: &Arc<Parts>) {
     let p = parts.clone();
     table.add(

@@ -7,5 +7,6 @@ mod invites;
 mod isolation;
 mod link;
 mod liveness;
+mod signatures;
 mod storage;
 mod support;
