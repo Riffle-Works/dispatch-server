@@ -1,7 +1,7 @@
 //! `dispatch-server`: serve a team's home, or (on a person's machine) carry
 //! a core's link to one.
 
-use dispatch_server::Config;
+use dispatch_server::{Config, Deps};
 
 const USAGE: &str = "usage: dispatch-server serve
 
@@ -37,12 +37,10 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
 fn serve() -> Result<(), String> {
     let config = Config::from_env()?;
     runtime()?.block_on(async move {
-        let running = dispatch_server::start(config)
-            .await
-            .map_err(|e| format!("listen: {e}"))?;
+        let mut running = dispatch_server::start(config, Deps::from_env()).await?;
         eprintln!("dispatch-server listening on {}", running.addr);
         tokio::select! {
-            r = running.task => r.map_err(|e| e.to_string())?.map_err(|e| e.to_string()),
+            r = &mut running.task => r.map_err(|e| e.to_string())?.map_err(|e| e.to_string()),
             _ = tokio::signal::ctrl_c() => Ok(()),
         }
     })

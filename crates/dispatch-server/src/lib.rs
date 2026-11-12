@@ -6,9 +6,16 @@
 //! `accounts`; each team's sealed home lives in `home`; cores reach their
 //! team's home over the WebSocket in `link`; the website is `web`.
 
+pub mod accounts;
+pub mod app;
+pub mod auth;
+pub mod billing;
 pub mod cli;
+pub mod clock;
 pub mod config;
 pub mod http;
+pub mod web;
 
+pub use app::{App, Deps};
 pub use config::Config;
 pub use http::{Running, start};

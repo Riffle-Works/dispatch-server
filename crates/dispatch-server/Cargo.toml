@@ -12,7 +12,7 @@ rust-version.workspace = true
 kernel.workspace = true
 sequence.workspace = true
 keys.workspace = true
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "form", "ws"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "form", "json", "ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "signal", "fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

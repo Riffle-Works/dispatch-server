@@ -15,6 +15,9 @@ pub struct Config {
     /// The origin links and sign-in redirects use, such as
     /// `https://app.dispatch.foo`.
     pub public_url: String,
+    /// Offer a sign-in that asks no provider (`DISPATCH_DEV_LOGIN=1`). Never
+    /// on a server reached over https.
+    pub dev_login: bool,
 }
 
 impl Config {
@@ -25,6 +28,7 @@ impl Config {
             bind: "127.0.0.1".into(),
             port: 0,
             public_url: "http://127.0.0.1".into(),
+            dev_login: false,
         }
     }
 
@@ -37,12 +41,15 @@ impl Config {
             None => 8080,
         };
         let bind = var("BIND").unwrap_or_else(|| "127.0.0.1".into());
+        let public_url = var("PUBLIC_URL")
+            .unwrap_or_else(|| format!("http://127.0.0.1:{port}"))
+            .trim_end_matches('/')
+            .to_owned();
         Ok(Config {
             data_dir: PathBuf::from(var("DATA_DIR").unwrap_or_else(|| "data".into())),
-            public_url: var("PUBLIC_URL")
-                .unwrap_or_else(|| format!("http://127.0.0.1:{port}"))
-                .trim_end_matches('/')
-                .to_owned(),
+            dev_login: var("DISPATCH_DEV_LOGIN").as_deref() == Some("1")
+                && !public_url.starts_with("https://"),
+            public_url,
             bind,
             port,
         })
