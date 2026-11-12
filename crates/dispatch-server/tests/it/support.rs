@@ -47,7 +47,16 @@ impl Server {
         clock: Clock,
         billing: Option<Arc<dyn Billing>>,
     ) -> Server {
-        let data = tempfile::tempdir().unwrap();
+        Server::start_in(tempfile::tempdir().unwrap(), edit, clock, billing).await
+    }
+
+    /// Start on an existing data directory.
+    pub async fn start_in(
+        data: tempfile::TempDir,
+        edit: impl FnOnce(&mut Config),
+        clock: Clock,
+        billing: Option<Arc<dyn Billing>>,
+    ) -> Server {
         let mut config = Config::local(data.path().to_path_buf());
         edit(&mut config);
         let running = dispatch_server::start(config, deps(clock, billing))

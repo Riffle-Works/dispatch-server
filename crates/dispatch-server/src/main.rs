@@ -15,7 +15,12 @@ const USAGE: &str = "usage: dispatch-server <command> [--flag value]...
            device token is kept in <path> (mode 0600).
   bridge   --server <url> --token-file <path>
            Carry a core's pipe to the server's link. Give it to
-           `dispatch-core machine add <name> --command ...`.";
+           `dispatch-core machine add <name> --command ...`.
+  import   --file <bundle.json>
+           Import a team exported from another server into DATA_DIR. Prints
+           an admin invite path for whoever takes the team over here.
+  backup   --out <dir>
+           Copy every database in DATA_DIR into <dir> while serving.";
 
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,6 +28,8 @@ fn main() -> std::process::ExitCode {
         Some("serve") => serve(),
         Some("login") => login(&args[1..]),
         Some("bridge") => bridge(&args[1..]),
+        Some("import") => import(&args[1..]),
+        Some("backup") => backup(&args[1..]),
         Some("--version" | "version") => {
             println!("dispatch-server {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -80,4 +87,25 @@ fn bridge(args: &[String]) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?
         .block_on(dispatch_server::bridge::run(&server, &token))
+}
+
+fn import(args: &[String]) -> Result<(), String> {
+    let flags = Flags::parse(args)?;
+    let config = Config::from_env()?;
+    let text = std::fs::read_to_string(flags.need("file")?).map_err(|e| e.to_string())?;
+    let bundle = serde_json::from_str(&text).map_err(|e| format!("the bundle: {e}"))?;
+    let path = dispatch_server::ops::import(&config.data_dir, &bundle).map_err(|e| e.message)?;
+    println!(
+        "Imported. Open {}{path} signed in to become its admin.",
+        config.public_url
+    );
+    Ok(())
+}
+
+fn backup(args: &[String]) -> Result<(), String> {
+    let flags = Flags::parse(args)?;
+    let config = Config::from_env()?;
+    let n = dispatch_server::ops::backup(&config.data_dir, Path::new(flags.need("out")?))?;
+    println!("Backed up {n} databases.");
+    Ok(())
 }

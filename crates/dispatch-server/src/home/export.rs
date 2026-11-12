@@ -12,7 +12,9 @@ use serde_json::{Map, Value, json};
 
 use super::Home;
 
-/// The tables a bundle carries, in the order they import.
+/// The tables a bundle carries, in the order they import. Which account
+/// device holds which key device (`device_keys`) stays behind: accounts and
+/// device tokens do not move, so devices sign in and prove themselves again.
 const TABLES: &[&str] = &[
     "hosted_teams",
     "hosted_roster",
@@ -20,7 +22,6 @@ const TABLES: &[&str] = &[
     "hosted_invites",
     "hosted_projects",
     "hosted_snapshots",
-    "device_keys",
     "run_logs",
 ];
 

@@ -19,6 +19,7 @@ pub mod http;
 pub mod link;
 pub mod log;
 pub mod login;
+pub mod ops;
 pub mod platform;
 pub mod sweep;
 pub mod web;
