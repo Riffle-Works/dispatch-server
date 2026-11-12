@@ -2,6 +2,7 @@
 
 mod accounts;
 mod core;
+mod e2e;
 mod health;
 mod invites;
 mod isolation;

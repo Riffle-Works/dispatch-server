@@ -48,14 +48,7 @@ impl Server {
     }
 
     pub fn browser(&self) -> Browser {
-        Browser {
-            base: self.running.url(),
-            http: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .unwrap(),
-            cookies: HashMap::new(),
-        }
+        Browser::new(&self.running.url())
     }
 }
 
@@ -75,6 +68,18 @@ pub struct Page {
 }
 
 impl Browser {
+    /// A browser for the server at `base`, with no cookies yet.
+    pub fn new(base: &str) -> Browser {
+        Browser {
+            base: base.to_owned(),
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .unwrap(),
+            cookies: HashMap::new(),
+        }
+    }
+
     fn cookie_header(&self) -> String {
         self.cookies
             .iter()

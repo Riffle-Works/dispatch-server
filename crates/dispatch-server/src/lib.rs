@@ -10,6 +10,7 @@ pub mod accounts;
 pub mod app;
 pub mod auth;
 pub mod billing;
+pub mod bridge;
 pub mod cli;
 pub mod clock;
 pub mod config;
@@ -17,6 +18,8 @@ pub mod home;
 pub mod http;
 pub mod link;
 pub mod log;
+pub mod login;
+pub mod platform;
 pub mod sweep;
 pub mod web;
 
