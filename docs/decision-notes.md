@@ -112,13 +112,28 @@ them can be revisited.
 - **Sign-in methods are rows in `identities`** (provider, subject), not a
   column per provider, so a third provider is no migration. Accounts are never
   merged: linking an identity another account holds is refused, naming it.
-- **Handles** come from the first sign-in's login and are never handed on.
+- **Handles** come from the first sign-in's login and are never handed on
+  while the account lives. Deleting an account frees its handle and its
+  provider ids: the same GitHub or Linear account signs up afresh as a new
+  account. Invites and teams that named a deleted account name `deleted`.
 - **Two invite links.** The website's link makes someone a member on the
   server; the core's `team invite` link carries the key after `#`, which the
   server never sees. No page script reads the key from a URL, because no code
   from the host may handle a key. The team page says so.
 - **Membership invites** work once, for seven days. A team keeps at least
-  one admin.
+  one admin: its only admin cannot leave or delete their account, and an
+  admin can make another member an admin to hand over.
+- **Self-service** is on the website and in a small JSON API authenticated
+  with a device token (`POST /api/team/leave` leaves that token's team only,
+  `POST /api/account/delete` with `{"confirm": "<handle>"}`,
+  `GET /api/account/export`). A person's export holds their account rows and
+  the line's facts about their devices and their removal; lead facts are the
+  team's and are left out.
+- **The terms and privacy policy are served as written** (`/terms`,
+  `/privacy`, from `docs/legal/` at build time), and the sign-in page says
+  signing in accepts them.
+- **An hourly sweep deletes expired web sessions and device sign-in codes**,
+  nothing else.
 - **No JavaScript.** Forms post; cookies are `HttpOnly`, `SameSite=Lax`, and
   `Secure` over https; a cross-site post is refused by its `Origin` or
   `Sec-Fetch-Site` header.
@@ -142,9 +157,14 @@ them can be revisited.
 - **Stripe** through Checkout (subscription mode, `client_reference_id` and
   `subscription_data[metadata][team]` set to the team), the billing portal,
   and `POST /v1/subscriptions/<id>` with `items[0][quantity]` and
-  `proration_behavior=create_prorations`. Webhooks followed:
+  `proration_behavior=create_prorations`; `DELETE /v1/subscriptions/<id>`
+  when a team is deleted. Webhooks followed:
   `checkout.session.completed`, `customer.subscription.created`,
   `.updated`, `.deleted`; signatures checked with a five-minute window.
+- **Deleting a team cancels its subscription first,** at once, then notes
+  it cancelled, then deletes the team's rows and directory. If Stripe
+  refuses, nothing is deleted; a retry after a later failure does not cancel
+  twice. The `.deleted` webhook that follows finds no team and is ignored.
 - **Self-hosted means no Stripe keys:** no billing, no seat limit, no notice.
 
 ## Operations

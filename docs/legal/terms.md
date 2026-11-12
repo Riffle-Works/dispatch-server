@@ -17,9 +17,11 @@ server at app.dispatch.foo (the "service"). If you use the service for an
 organization, you accept them for that organization and confirm you may do so.
 Our privacy policy (`privacy.md`) says what we collect and what we cannot see.
 
-> Decide: how people accept these terms. The sign-in page links to neither
-> document today; add a line such as "By signing in you agree to the terms and
-> the privacy policy" with links, or a checkbox when a team is created.
+The sign-in page links these terms and the privacy policy and says that
+signing in accepts them.
+
+> Decide: whether that line is enough, or whether to add a checkbox when a
+> team is created.
 
 ## 1. The service
 
@@ -55,8 +57,9 @@ have. We cannot read it, search it, or recover it for you.
 ## 3. Teams, seats and billing
 
 - **Roles.** A team has admins and members, and always keeps at least one
-  admin. Admins invite and remove members, sign out devices, export the team,
-  delete it and manage payment.
+  admin. Admins invite and remove members, make other members admins, sign
+  out devices, export the team, delete it and manage payment. Any member may
+  leave a team on their own, unless they are its only admin.
 - **Seats.** Each member of a team is a seat. A team pays per seat through a
   Stripe subscription. When members join or leave, the subscription's seat
   count follows, and Stripe prorates the charge. [FREE SEATS]
@@ -86,8 +89,8 @@ have. We cannot read it, search it, or recover it for you.
 > Decide: how long a paused team's data is kept before we may delete it.
 > The server today keeps it indefinitely.
 
-> Decide: whether deleting a team should cancel its subscription. Today it does
-> not; an admin must also cancel in Stripe's portal.
+- **Deleting a team** cancels its subscription at once. If the subscription
+  cannot be cancelled, the team is not deleted and the admin can try again.
 
 ## 4. Acceptable use
 
@@ -184,7 +187,9 @@ lost.
 ## 9. Termination
 
 - You may stop using the service at any time. An admin may delete a team from
-  its page, which deletes everything the team stored on the service.
+  its page, which deletes everything the team stored on the service and
+  cancels its subscription. You may delete your own account from the
+  website, unless you are a team's only admin.
 - We may suspend or end your access if you break these terms, if the law
   requires it, or if your use puts the service or other teams at risk. Where
   we can, we will tell you first and give the team time to export.
