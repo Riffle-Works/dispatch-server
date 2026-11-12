@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::accounts::Accounts;
 use crate::auth::Providers;
+use crate::billing::record::Change;
 use crate::billing::{Billing, Standing};
 use crate::clock::Clock;
 use crate::config::Config;
@@ -75,7 +76,12 @@ impl App {
     }
 
     /// Close a device's connection and tell the team's line it is gone.
-    fn signed_out(&self, team: &str, rows: &[i64], fact: impl FnOnce(Vec<String>) -> Fact) {
+    pub(crate) fn signed_out(
+        &self,
+        team: &str,
+        rows: &[i64],
+        fact: impl FnOnce(Vec<String>) -> Fact,
+    ) {
         let Ok(home) = self.homes.get(team) else {
             return;
         };
@@ -175,8 +181,31 @@ impl App {
 }
 
 impl App {
-    /// Delete a team whole: its accounts rows and its home directory.
-    pub fn delete_team(&self, team: &str) -> Result<(), RpcError> {
+    /// Delete a team whole: its subscription, its accounts rows and its
+    /// home directory, in that order. A live subscription is cancelled at
+    /// Stripe first and noted as cancelled here; if Stripe refuses, nothing
+    /// is deleted and the admin can try again. A retry after a later
+    /// failure does not cancel twice.
+    pub async fn delete_team(&self, team: &str) -> Result<(), RpcError> {
+        let record = self.accounts.billing(team)?;
+        if let (Some(billing), Some(subscription)) = (&self.billing, &record.subscription)
+            && record.status != "canceled"
+        {
+            if billing.cancel(subscription).await.is_err() {
+                crate::log::line(
+                    "billing.cancel_failed",
+                    &[("team", crate::log::Field::Word(team))],
+                );
+                return Err(RpcError::new(
+                    kernel::rpc::ErrorKind::Unavailable,
+                    "Stripe did not cancel the team's subscription, so nothing was deleted. \
+                     Try again.",
+                ));
+            }
+            self.accounts.apply_billing(&Change::Ended {
+                team: team.to_owned(),
+            })?;
+        }
         self.accounts.delete_team(team)?;
         self.homes.delete(team)
     }

@@ -65,7 +65,7 @@ fn team_row(conn: &Connection, id: &str) -> Result<Option<Team>, RpcError> {
         .optional()?)
 }
 
-fn role_in(conn: &Connection, team: &str, user: &str) -> Result<Option<Role>, RpcError> {
+pub(super) fn role_in(conn: &Connection, team: &str, user: &str) -> Result<Option<Role>, RpcError> {
     let role: Option<String> = conn
         .query_row(
             "SELECT role FROM members WHERE team_id = ?1 AND user_id = ?2",
@@ -178,21 +178,7 @@ impl Accounts {
                     return Err(RpcError::conflict("a team keeps at least one admin"));
                 }
             }
-            let mut stmt = conn.prepare(
-                "SELECT row FROM devices WHERE team_id = ?1 AND user_id = ?2 AND revoked = 0",
-            )?;
-            let rows: Vec<i64> = stmt
-                .query_map((team, user), |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            conn.execute(
-                "DELETE FROM members WHERE team_id = ?1 AND user_id = ?2",
-                (team, user),
-            )?;
-            conn.execute(
-                "UPDATE devices SET revoked = 1 WHERE team_id = ?1 AND user_id = ?2",
-                (team, user),
-            )?;
-            Ok(rows)
+            super::self_service::drop_member(conn, team, user)
         })
     }
 

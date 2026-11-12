@@ -1,10 +1,14 @@
 //! The website and the device sign-in API.
 
+mod account;
+mod account_api;
 mod billing;
 mod device;
 mod lead;
+mod legal;
 pub mod pages;
 mod sign_in;
+mod team_exit;
 mod teams;
 
 use std::sync::Arc;
@@ -23,6 +27,10 @@ pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .merge(sign_in::routes())
         .merge(teams::routes())
+        .merge(team_exit::routes())
+        .merge(account::routes())
+        .merge(account_api::routes())
+        .merge(legal::routes())
         .merge(lead::routes())
         .merge(device::routes())
         .merge(billing::routes())

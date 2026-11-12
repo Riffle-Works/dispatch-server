@@ -12,6 +12,7 @@ mod link;
 mod liveness;
 mod ops;
 mod real;
+mod self_service;
 mod selfhost;
 mod signatures;
 mod storage;

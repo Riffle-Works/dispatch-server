@@ -22,6 +22,7 @@ pub mod log;
 pub mod login;
 pub mod ops;
 pub mod platform;
+pub mod self_service;
 pub mod sweep;
 pub mod web;
 

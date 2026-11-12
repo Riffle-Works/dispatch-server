@@ -1,5 +1,6 @@
 //! The server's own rounds: marking silent devices in each team's line,
-//! naming each team's lead again, and deleting run logs past their 30 days.
+//! naming each team's lead again, and once an hour deleting run logs past
+//! their 30 days and expired browser sessions and device sign-in codes.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +18,9 @@ pub fn tick(silence_ms: i64) -> Duration {
 /// One round over every open home.
 pub fn round(app: &App, sweep_runs: bool) {
     let now = app.clock.now();
+    if sweep_runs {
+        let _ = app.accounts.sweep_expired();
+    }
     for home in app.homes.opened() {
         let silent = home
             .parts

@@ -46,6 +46,8 @@ pub trait Billing: Send + Sync + std::fmt::Debug {
     /// Set a subscription's seat count, prorated.
     fn set_seats<'a>(&'a self, subscription: &'a str, item: &'a str, seats: u32)
     -> Pending<'a, ()>;
+    /// Cancel a subscription now, not at the end of its period.
+    fn cancel<'a>(&'a self, subscription: &'a str) -> Pending<'a, ()>;
     /// The secret webhook signatures are made with.
     fn webhook_secret(&self) -> &str;
 }
