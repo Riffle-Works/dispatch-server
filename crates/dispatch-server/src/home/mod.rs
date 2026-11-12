@@ -101,8 +101,31 @@ impl Home {
         Ok(Home { kernel, parts })
     }
 
-    /// The device ids on the signed list that this account device admitted
-    /// or founded with.
+    /// Bind a key device to the account device in `row`, if the key device
+    /// is on the team's verified list and signed `message` (`sig`).
+    pub fn bind_proven(
+        &self,
+        row: i64,
+        device: &str,
+        message: &[u8],
+        sig: &str,
+    ) -> Result<(), RpcError> {
+        let refused = |m: &str| RpcError::new(kernel::rpc::ErrorKind::Forbidden, m);
+        self.kernel.write(|w| {
+            let team = store::hosted_team(w.conn())?
+                .ok_or_else(|| RpcError::not_found("this team's keys are not founded yet"))?;
+            let list = keys::roster::verify(&store::chain(w.conn(), &team)?)
+                .map_err(|e| RpcError::internal(format!("the stored device list: {e}")))?;
+            let key = list
+                .device(device)
+                .ok_or_else(|| refused("that device is not on the team's device list"))?;
+            key.verify(message, sig)
+                .map_err(|_| refused("the proof's signature does not verify"))?;
+            store::bind_keys_device(w.conn(), Some(row), device)
+        })
+    }
+
+    /// The key devices this account device has proved it holds.
     pub fn keys_devices(&self, row: i64) -> Result<Vec<String>, RpcError> {
         self.kernel.read(|conn| store::keys_devices(conn, row))
     }

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::Parts;
 use super::blind::TeamParams;
-use super::store::{Reply, bind_keys_device, hosted, json as to_json, parse, project_team};
+use super::store::{Reply, hosted, json as to_json, parse, project_team};
 use super::verify::member_signed;
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -106,22 +106,17 @@ fn submit(ctx: &Ctx<'_>, parts: &Parts, p: &SubmitParams) -> Result<Reply, RpcEr
         }
         member_signed(conn, &team, &sealed)
     })?;
-    let (n, fresh) = parts.logs.with(&p.project, |log| {
-        let submitted = log.submit(
+    // A signed change says who made it, not who uploads it (any member can
+    // relay one), so it binds no key device to this connection.
+    let n = parts.logs.with(&p.project, |log| {
+        log.submit(
             &sealed.header.outer,
             &sealed.header.device,
             parts.clock.now(),
             &p.sealed,
         )?;
-        Ok((log.last(), !submitted.duplicate))
+        Ok(log.last())
     })?;
-    // A new change signed by a key device proves this connection holds it.
-    // A resent one proves nothing: anyone in the team can read it back.
-    if fresh {
-        ctx.kernel.write(|w| {
-            bind_keys_device(w.conn(), ctx.caller.session_row(), &sealed.header.device)
-        })?;
-    }
     parts.notify("sealed.lined", &json!({ "project": p.project, "n": n }));
     Ok(Reply::n(n))
 }
@@ -146,7 +141,7 @@ fn put_snapshot(ctx: &Ctx<'_>, parts: &Parts, p: &SnapshotParams) -> Result<Repl
             ));
         }
         member_signed(w.conn(), &team, &sealed)?;
-        let stored = w.conn().execute(
+        w.conn().execute(
             "INSERT INTO hosted_snapshots (project, n, sealed, at_ms) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (project) DO UPDATE SET n = excluded.n, sealed = excluded.sealed,
                                                  at_ms = excluded.at_ms
@@ -158,9 +153,6 @@ fn put_snapshot(ctx: &Ctx<'_>, parts: &Parts, p: &SnapshotParams) -> Result<Repl
                 parts.clock.now(),
             ),
         )?;
-        if stored > 0 {
-            bind_keys_device(w.conn(), ctx.caller.session_row(), &sealed.header.device)?;
-        }
         Ok(Reply::n(p.n))
     })
 }

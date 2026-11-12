@@ -148,3 +148,24 @@ impl Member {
 pub fn key_team() -> String {
     format!("tm-{}", keys::b64(&keys::random::<6>()))
 }
+
+impl Link {
+    /// Prove this connection holds `member`'s key device.
+    pub async fn prove(&mut self, member: &Member) -> Result<Value, Value> {
+        let challenge = self.call("link.challenge", json!({})).await?;
+        let sig = member.sign_challenge(&challenge);
+        self.call("link.prove", json!({ "device": member.id(), "sig": sig }))
+            .await
+    }
+}
+
+impl Member {
+    /// Sign a `link.challenge` answer as this key device.
+    pub fn sign_challenge(&self, challenge: &Value) -> String {
+        self.keys.sign(&dispatch_server::link::prove::message(
+            challenge["nonce"].as_str().unwrap(),
+            challenge["accountDevice"].as_str().unwrap(),
+            challenge["team"].as_str().unwrap(),
+        ))
+    }
+}

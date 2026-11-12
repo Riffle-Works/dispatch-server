@@ -3,7 +3,10 @@
 //!
 //! The server adds one rule: a team's home hosts one key team, founded by the
 //! first device to call `team.host`. And it notes which account device holds
-//! which key device, from what each connection signed.
+//! which key device: the founder's, the device admitting itself with an
+//! invite credential (both fresh entries the server sees first, signed by
+//! that device and sent over its own connection), and any device that
+//! answers its connection's challenge (`link.prove`).
 
 use std::sync::Arc;
 
@@ -125,9 +128,9 @@ fn append(ctx: &Ctx<'_>, parts: &Parts, p: &AppendParams) -> Result<Reply, RpcEr
             ),
         )?;
         // A device admitting itself (with an invite credential) signed this
-        // fresh entry, so this connection holds it. A member admitting
-        // another device proves nothing about who will hold it; that device
-        // is bound when it first sends something it signed.
+        // fresh entry, which cannot be appended twice, so this connection
+        // holds it. A member admitting another device proves nothing about
+        // who will hold it; that device proves itself with `link.prove`.
         if let Body::Admit { device, .. } = &stored.entry.body
             && stored.entry.by == device.id
         {

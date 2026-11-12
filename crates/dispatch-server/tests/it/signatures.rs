@@ -86,7 +86,7 @@ async fn a_change_or_snapshot_not_signed_by_a_member_is_refused() {
 }
 
 #[tokio::test]
-async fn a_key_device_is_bound_to_the_account_device_that_proves_it() {
+async fn a_key_device_is_bound_only_to_the_account_device_that_proves_it() {
     let server = Server::start().await;
     let mut ships = server.team("ada", "Ships").await;
     let mut a = host(&server, &ships).await;
@@ -126,34 +126,40 @@ async fn a_key_device_is_bound_to_the_account_device_that_proves_it() {
         .unwrap();
     assert_eq!(home.keys_devices(row_a).unwrap(), [a.member.id()]);
 
-    // The second key device's holder signs a change over his own device.
+    // Uploading signed changes binds nothing: anyone can relay one.
     let token = ships.admin.approve_device(&ships.id, "desk").await;
     let row_b = app.accounts.device_by_token(&token).unwrap().unwrap().row;
     let mut b = connect(&server.running.url(), &token).await.unwrap();
-    let change = second.seal(&a.key, &a.team, &a.project, "b1", b"y");
-    b.call(
-        "sealed.submit",
-        json!({ "project": a.project, "sealed": change }),
-    )
-    .await
-    .unwrap();
-    assert_eq!(home.keys_devices(row_b).unwrap(), [second.id()]);
-
-    // Resending the founder's change (anyone can read it back) proves
-    // nothing about who holds her key.
     let hers = a.member.seal(&a.key, &a.team, &a.project, "a1", b"x");
-    a.link
-        .call(
+    let his = second.seal(&a.key, &a.team, &a.project, "b1", b"y");
+    for change in [&hers, &his] {
+        b.call(
             "sealed.submit",
-            json!({ "project": a.project, "sealed": hers }),
+            json!({ "project": a.project, "sealed": change }),
         )
         .await
         .unwrap();
-    b.call(
-        "sealed.submit",
-        json!({ "project": a.project, "sealed": hers }),
-    )
-    .await
-    .unwrap();
+    }
+    assert_eq!(home.keys_devices(row_b).unwrap(), Vec::<String>::new());
+
+    // B proves it holds the second key device by answering its challenge.
+    let challenge = b.call("link.challenge", json!({})).await.unwrap();
+    let proof = second.sign_challenge(&challenge);
+    let answer = json!({ "device": second.id(), "sig": proof });
+    b.call("link.prove", answer.clone()).await.unwrap();
     assert_eq!(home.keys_devices(row_b).unwrap(), [second.id()]);
+
+    // The same proof replayed works nowhere: the nonce is spent, and on
+    // another connection it names another nonce and account device.
+    let again = b.call("link.prove", answer.clone()).await.unwrap_err();
+    assert_eq!(kind(&again), "forbidden", "{again}");
+    a.link.call("link.challenge", json!({})).await.unwrap();
+    let elsewhere = a.link.call("link.prove", answer).await.unwrap_err();
+    assert_eq!(kind(&elsewhere), "forbidden", "{elsewhere}");
+    assert_eq!(home.keys_devices(row_a).unwrap(), [a.member.id()]);
+
+    // A key device that is not on the list cannot be proved at all.
+    let stranger = Member::new();
+    let err = a.link.prove(&stranger).await.unwrap_err();
+    assert_eq!(kind(&err), "forbidden", "{err}");
 }

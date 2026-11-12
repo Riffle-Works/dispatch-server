@@ -9,6 +9,7 @@
 
 pub mod bucket;
 mod conn;
+pub mod prove;
 
 use std::sync::Arc;
 

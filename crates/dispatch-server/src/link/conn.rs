@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::bucket::Bucket;
+use super::prove::{self, Challenge, Proof};
 use crate::accounts::Device;
 use crate::app::App;
 use crate::home::{Fact, Home, Notice};
@@ -52,6 +53,8 @@ struct Conn {
     device: Device,
     home: Arc<Home>,
     bucket: Bucket,
+    /// The challenge `link.challenge` gave, until answered.
+    challenge: Option<Challenge>,
 }
 
 pub async fn serve(app: Arc<App>, device: Device, home: Arc<Home>, socket: WebSocket) {
@@ -64,6 +67,7 @@ pub async fn serve(app: Arc<App>, device: Device, home: Arc<Home>, socket: WebSo
         app,
         device,
         home,
+        challenge: None,
     };
     loop {
         tokio::select! {
@@ -127,7 +131,7 @@ impl Conn {
         }
         self.seen(started);
         let method = request.method.clone();
-        let outcome = self.call(&method, &text).await;
+        let outcome = self.call(&method, &text, request.params).await;
         let kind = match &outcome {
             Ok(_) => "ok",
             Err(e) => e.kind.as_str(),
@@ -184,8 +188,20 @@ impl Conn {
     }
 
     /// Answer a method: a few here, the rest from the team's home.
-    async fn call(&self, method: &str, text: &str) -> Result<Answered, RpcError> {
+    async fn call(
+        &mut self,
+        method: &str,
+        text: &str,
+        params: Value,
+    ) -> Result<Answered, RpcError> {
         match method {
+            "link.challenge" => {
+                let challenge = Challenge::new(self.app.clock.now());
+                let answer = challenge.to_value(&self.device.id, &self.device.team);
+                self.challenge = Some(challenge);
+                return Ok(Answered::Here(answer));
+            }
+            "link.prove" => return self.prove(params).map(Answered::Here),
             "core.status" => return Ok(Answered::Here(self.status())),
             "machine.whoami" => return Ok(Answered::Here(json!({ "id": self.app.server_id }))),
             "server.standing" => {
@@ -213,11 +229,24 @@ impl Conn {
             other => Ok(Answered::Home(other)),
         }
     }
+    /// Bind the key device that signed this connection's challenge.
+    fn prove(&mut self, params: Value) -> Result<Value, RpcError> {
+        let challenge = prove::spend(&mut self.challenge, self.app.clock.now())?;
+        let proof: Proof = serde_json::from_value(params)
+            .map_err(|e| RpcError::invalid_params(format!("link.prove: {e}")))?;
+        let message = prove::message(&challenge.nonce, &self.device.id, &self.device.team);
+        self.home
+            .bind_proven(self.device.row, &proof.device, &message, &proof.sig)?;
+        Ok(json!({ "bound": proof.device }))
+    }
+
     /// Whether a method name is one this server serves, so an unknown one
     /// is logged as `unknown` and never as what the caller typed.
     fn known(&self, method: &str) -> bool {
-        matches!(method, "core.status" | "machine.whoami" | "server.standing")
-            || self.home.kernel.table().get(method).is_some()
+        matches!(
+            method,
+            "core.status" | "machine.whoami" | "server.standing" | "link.challenge" | "link.prove"
+        ) || self.home.kernel.table().get(method).is_some()
     }
 
     fn status(&self) -> Value {
