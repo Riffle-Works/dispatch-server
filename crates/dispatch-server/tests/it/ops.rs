@@ -5,8 +5,8 @@ use dispatch_server::clock::Clock;
 use serde_json::json;
 
 use crate::core::{Member, connect};
-use crate::e2e::ServerProcess;
 use crate::link::host;
+use crate::real::ServerProcess;
 use crate::support::{Browser, Server};
 
 #[tokio::test]
