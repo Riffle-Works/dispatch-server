@@ -9,6 +9,8 @@ use axum::routing::get;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+pub mod limits;
+
 use crate::Config;
 use crate::app::{App, Deps};
 
@@ -37,9 +39,14 @@ impl Drop for Running {
 
 fn router(app: Arc<App>) -> Router {
     Router::new()
-        .route("/healthz", get(|| async { "ok" }))
         .merge(crate::web::routes())
         .merge(crate::link::routes())
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            limits::guard,
+        ))
+        .layer(axum::extract::DefaultBodyLimit::max(limits::MAX_BODY))
+        .route("/healthz", get(|| async { "ok" }))
         .with_state(app)
 }
 
@@ -52,7 +59,8 @@ pub async fn start(config: Config, deps: Deps) -> Result<Running, String> {
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let app = App::open(config, deps)?;
     let routes = router(app.clone());
-    let task = tokio::spawn(async move { axum::serve(listener, routes).await });
+    let service = routes.into_make_service_with_connect_info::<SocketAddr>();
+    let task = tokio::spawn(async move { axum::serve(listener, service).await });
     let sweeper = tokio::spawn(crate::sweep::run(app.clone()));
     Ok(Running {
         addr,

@@ -25,6 +25,9 @@ pub struct Config {
     pub rate_burst: u32,
     /// Seats a hosted team has without paying (`DISPATCH_FREE_SEATS`).
     pub free_seats: u32,
+    /// Take the caller's address from `X-Forwarded-For`
+    /// (`DISPATCH_TRUST_PROXY=1`), as behind the hosting edge.
+    pub trust_proxy: bool,
 }
 
 impl Config {
@@ -40,6 +43,7 @@ impl Config {
             rate_per_s: 50,
             rate_burst: 200,
             free_seats: 0,
+            trust_proxy: false,
         }
     }
 
@@ -77,6 +81,7 @@ impl Config {
                     .map_err(|_| format!("DISPATCH_FREE_SEATS `{v}` is not a number"))?,
                 None => 0,
             },
+            trust_proxy: var("DISPATCH_TRUST_PROXY").as_deref() == Some("1"),
         })
     }
 }

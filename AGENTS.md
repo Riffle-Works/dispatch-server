@@ -14,7 +14,8 @@ talk to this server is in `docs/core-changes.md`.
   feature that needs to open them; it belongs in a core.
 - **Logs are a leak.** Never log params, sealed values, tokens, link secrets,
   cookies or query strings. Log method names, ids the server made, sizes and
-  error kinds. `tests/logs.rs` searches the log for each of them.
+  error kinds. `tests/it/ops.rs` and `tests/it/e2e.rs` search the log for
+  each of them.
 - **Each request is bound to one team by its sign-in.** A device token opens
   exactly one team's home; a team's home is its own directory. Never look a
   team up from a request's params.

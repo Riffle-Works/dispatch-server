@@ -41,15 +41,15 @@ fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 /// The server, run as its own process with its log in a file.
-struct ServerProcess {
+pub struct ServerProcess {
     child: Child,
     data: tempfile::TempDir,
-    log: PathBuf,
-    url: String,
+    pub log: PathBuf,
+    pub url: String,
 }
 
 impl ServerProcess {
-    fn start() -> ServerProcess {
+    pub fn start() -> ServerProcess {
         let data = tempfile::tempdir().unwrap();
         let log = data.path().join("server.log");
         let child = Command::new(SERVER)

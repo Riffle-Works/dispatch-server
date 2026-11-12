@@ -9,6 +9,7 @@ mod invites;
 mod isolation;
 mod link;
 mod liveness;
+mod ops;
 mod selfhost;
 mod signatures;
 mod storage;

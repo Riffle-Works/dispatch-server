@@ -25,6 +25,8 @@ pub struct App {
     /// What `machine.whoami` answers: this server's id.
     pub server_id: String,
     pub started_ms: i64,
+    /// Per-address rate limits on the sign-in and device endpoints.
+    pub knocks: crate::http::limits::Knocks,
 }
 
 /// What a test (or `main`) supplies besides the config: the sign-in
@@ -57,6 +59,7 @@ impl App {
         Ok(Arc::new(App {
             homes: Homes::new(&config.data_dir, deps.clock.clone()),
             started_ms: deps.clock.now(),
+            knocks: crate::http::limits::Knocks::default(),
             config,
             accounts,
             server_id,

@@ -49,7 +49,7 @@ fn clean(word: &str) -> String {
 /// to its route.
 pub fn path(path: &str) -> String {
     if path.starts_with("/join/") {
-        "/join/…".into()
+        "/join/redacted".into()
     } else {
         path.chars().take(80).collect()
     }
@@ -62,6 +62,6 @@ mod tests {
     #[test]
     fn words_cannot_smuggle_text() {
         assert_eq!(clean("a b\nc=d"), "a?b?c?d");
-        assert_eq!(path("/join/SECRET"), "/join/…");
+        assert_eq!(path("/join/SECRET"), "/join/redacted");
     }
 }
