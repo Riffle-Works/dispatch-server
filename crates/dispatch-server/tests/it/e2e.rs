@@ -3,11 +3,12 @@
 //! to it over their own WebSocket (`machine add --server`). Two
 //! people share a board through the server and cannot both claim a task;
 //! the server's files and its log hold no readable content; a core that
-//! vanishes is marked silent in the team's line.
+//! vanishes is marked silent in the team's line; one core leads, and when
+//! it stops the server names the other, which takes over.
 
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::core::connect;
 use crate::real::{Core, ServerProcess, wait_until};
@@ -204,4 +205,41 @@ async fn wait_for_silent(watcher: &mut crate::core::Link, key: &str, keys_team: 
         );
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
+}
+
+/// The core that leads the team's shared project, as `core`'s board says.
+fn lead(core: &Core, keys_team: &str) -> Value {
+    core.run(&["call", "overseer.leads"])["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["team"] == keys_team)
+        .map_or(Value::Null, |p| p["lead"]["core"].clone())
+}
+
+fn machine_id(core: &Core) -> Value {
+    core.run(&["call", "machine.whoami"])["id"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_core_leads_and_another_takes_over_when_it_stops() {
+    let server = ServerProcess::start();
+    let url = server.url.clone();
+    let mut a = link_alice(&url).await;
+    let (bobs, ..) = join_bob(&url, &mut a).await;
+    let (alice, keys_team) = (&a.core, a.keys_team.clone());
+    let (alice_id, bob_id) = (machine_id(alice), machine_id(&bobs));
+
+    // Alice's device signed in first: the server names it, and her core
+    // writes itself in as lead, which Bob's board shows too.
+    wait_until("one lead on both boards", || {
+        lead(alice, &keys_team) == alice_id && lead(&bobs, &keys_team) == alice_id
+    });
+
+    // Alice's core stops; once it is silent the server names Bob's, which
+    // replaces her in the line.
+    alice.run(&["core", "stop"]);
+    wait_until("bob to take over", || lead(&bobs, &keys_team) == bob_id);
+    let log = std::fs::read_to_string(&server.log).unwrap();
+    assert!(log.contains("method=presence.willing"), "{log}");
 }
