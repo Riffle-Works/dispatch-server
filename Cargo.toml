@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/dispatch-server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Elastic-2.0"
+repository = "https://github.com/wsoule/dispatch-server"
+publish = false
+rust-version = "1.99"
+
+# The core's crates, from a checkout of dispatch-core next to this one. They
+# become published crates (and these become version requirements) later.
+[workspace.dependencies]
+kernel = { path = "../dispatch-core/crates/kernel" }
+sequence = { path = "../dispatch-core/crates/sequence" }
+keys = { path = "../dispatch-core/crates/keys" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

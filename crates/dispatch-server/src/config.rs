@@ -1,0 +1,50 @@
+//! The server's settings, read once from the environment.
+
+use std::path::PathBuf;
+
+/// Everything the server reads from its environment.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Where the account database and every team's directory live.
+    pub data_dir: PathBuf,
+    /// The address to listen on: `127.0.0.1` by default, `0.0.0.0` in the
+    /// container.
+    pub bind: String,
+    /// The port; `0` picks a free one (tests).
+    pub port: u16,
+    /// The origin links and sign-in redirects use, such as
+    /// `https://app.dispatch.foo`.
+    pub public_url: String,
+}
+
+impl Config {
+    /// A config for `data_dir` on a free local port, as tests use it.
+    pub fn local(data_dir: PathBuf) -> Config {
+        Config {
+            data_dir,
+            bind: "127.0.0.1".into(),
+            port: 0,
+            public_url: "http://127.0.0.1".into(),
+        }
+    }
+
+    /// Read the environment. Unset values take the defaults a person running
+    /// it on their own machine wants.
+    pub fn from_env() -> Result<Config, String> {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        let port = match var("PORT") {
+            Some(p) => p.parse().map_err(|_| format!("PORT `{p}` is not a port"))?,
+            None => 8080,
+        };
+        let bind = var("BIND").unwrap_or_else(|| "127.0.0.1".into());
+        Ok(Config {
+            data_dir: PathBuf::from(var("DATA_DIR").unwrap_or_else(|| "data".into())),
+            public_url: var("PUBLIC_URL")
+                .unwrap_or_else(|| format!("http://127.0.0.1:{port}"))
+                .trim_end_matches('/')
+                .to_owned(),
+            bind,
+            port,
+        })
+    }
+}
