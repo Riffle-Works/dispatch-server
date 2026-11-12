@@ -33,12 +33,16 @@ pub fn review(app: &App, home: &Home) -> Result<(), RpcError> {
         .lead
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let eligible = home
+    let mut eligible = home
         .parts
         .presence
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .eligible();
+    // Willingness was given by a key device that proved itself; one removed
+    // from the team since then may not be named.
+    let listed = home.on_roster(eligible.values().cloned())?;
+    eligible.retain(|_, key| listed.contains(key));
     let chosen = choose(&preference, &eligible);
     if chosen == *lead {
         return Ok(());

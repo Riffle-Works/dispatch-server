@@ -119,6 +119,25 @@ impl Home {
 
     /// Bind a key device to the account device in `row`, if the key device
     /// is on the team's verified list and signed `message` (`sig`).
+    /// Which of `keys` are on the team's verified device list now. A device
+    /// removed after it proved itself is no longer on it.
+    pub fn on_roster(
+        &self,
+        keys: impl IntoIterator<Item = String>,
+    ) -> Result<std::collections::BTreeSet<String>, RpcError> {
+        self.kernel.read(|conn| {
+            let Some(team) = store::hosted_team(conn)? else {
+                return Ok(std::collections::BTreeSet::new());
+            };
+            let list = keys::roster::verify(&store::chain(conn, &team)?)
+                .map_err(|e| RpcError::internal(format!("the stored device list: {e}")))?;
+            Ok(keys
+                .into_iter()
+                .filter(|k| list.device(k).is_some())
+                .collect())
+        })
+    }
+
     pub fn bind_proven(
         &self,
         row: i64,

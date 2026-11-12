@@ -172,3 +172,48 @@ async fn when_the_lead_goes_silent_the_next_willing_device_is_named_once() {
     assert_eq!(namings(&mut b).await.len(), 2, "named once");
     drop(a);
 }
+
+#[tokio::test]
+async fn a_device_removed_from_the_team_is_no_longer_named() {
+    let server = Server::start().await;
+    let mut ships = server.team("ada", "Ships").await;
+    let mut a = host(&server, &ships).await;
+    let (mut b, bm) = second(&server, &mut ships, &mut a).await;
+    a.link.prove(&a.member).await.unwrap();
+    willing(&mut a.link, &a.team, false).await;
+    willing(&mut b, &a.team, true).await;
+    wait_named(&mut b, &bm.id()).await;
+
+    // Ada removes Bob's key device; his proved connection stays open.
+    let roster = a
+        .link
+        .call("team.roster", json!({ "team": a.team }))
+        .await
+        .unwrap();
+    let chain: Vec<keys::roster::Stored> =
+        serde_json::from_value(roster["entries"].clone()).unwrap();
+    let head = keys::roster::verify(&chain).unwrap().head;
+    let remove = keys::roster::sign(
+        &head,
+        keys::roster::Body::Remove { device: bm.id() },
+        &a.member.keys,
+    )
+    .unwrap();
+    a.link
+        .call("team.append", json!({ "team": a.team, "entry": remove }))
+        .await
+        .unwrap();
+
+    // The next review names nobody: Bob is off the list, Ada unwilling.
+    willing(&mut a.link, &a.team, false).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let all = namings(&mut a.link).await;
+        if all.last().is_some_and(|(d, _)| d.is_null()) {
+            assert_eq!(all.last().unwrap().1, json!(bm.id()));
+            break;
+        }
+        assert!(Instant::now() < deadline, "bob stays named: {all:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
