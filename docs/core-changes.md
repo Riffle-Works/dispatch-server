@@ -63,6 +63,7 @@ one, so removing that member could not name it.
 | `device.silent`    | `accountDevice`, `devices`, `lastSeenMs`  | Marks that device's sessions `stalled` at the entry's `atMs`; their claims lapse 15 minutes later.        |
 | `member.removed`   | `user`, `devices`                         | Any remaining member device runs `team.remove` for each listed key device (a new epoch without them).    |
 | `device.revoked`   | `accountDevice`, `devices`                | The same, for one device.                                                                                 |
+| `lead.named`       | `device` (key id or null), `previous`     | Recorded. The named core, if willing, writes `Lead` into the team's sealed projects (compare-and-set).   |
 
 The server announces new facts with a `line.added {n}` notification and new
 sealed entries with `sealed.lined {project, n}`; a core can pull at once
@@ -70,10 +71,11 @@ instead of waiting for its one-second poll. Today's core ignores both.
 
 The facts live in their own line, not in a project's sealed log, because
 today's `links/sealed.rs` opens every entry of a project's log as sealed and
-would fail on a clear one. If phase 12 needs a fact ordered among a project's
-sealed changes (the lead Overseer), the core must first accept entries whose
-`command` is `{"clear": {...}}` in `sealed::pull` and skip opening them; the
-server can then write the fact into each project's log too.
+would fail on a clear one. Phase 12's lead did not need a fact ordered among
+a project's sealed changes: the server names the lead in this line, and the
+named core orders it itself by writing a sealed `Lead` into each project.
+Before naming, a core reports `presence.willing {team, willing}` on a
+connection that proved its key device.
 
 ## 5. Sessions on the line (the done-check's "see each other's sessions")
 

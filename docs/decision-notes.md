@@ -66,6 +66,31 @@ them can be revisited.
   signed-out device writes `device.revoked`. The new key epoch is a core's to
   start (the server holds no key).
 
+## The lead (phase 12)
+
+- **The server advises; the line decides.** A core reports in the clear
+  whether its Overseer is willing (`presence.willing {team, willing}`), held
+  against the key device its connection proved with `link.prove` (refused
+  until then). The server names one connected, willing key device per key
+  team and writes `lead.named {team, device, previous}` in the clear line
+  whenever the choice changes, `device: null` when nobody may lead. The
+  named core writes `Lead` into each sealed project itself, compare-and-set.
+- **Willingness lives in memory**, beside presence: a restarted server knows
+  nobody is willing until each core says so again on its new connection.
+  The last naming is read back from the line when a home opens, so a
+  restart does not name the same device twice.
+- **Order of preference is strict, not sticky.** The lead is always the best
+  eligible device now: an admin's "Lead first" puts a device at the head
+  (`devices.lead_rank`; the latest put first leads), the rest follow in the
+  order they signed in. A preferred core that comes back takes the lead
+  back, which is what a team running an always-on core first wants.
+- **Handover takes the silence limit plus one sweep tick** (two minutes and
+  at most five seconds), because it reuses silence: a dropped WebSocket
+  alone does not move the lead, so a reconnecting laptop does not churn it.
+  The sweep reviews every open team each tick, so an admin's change or a
+  signed-out device is followed within a tick; a willing report, a proof or
+  a reconnection is followed at once.
+
 ## Storage
 
 - **Run logs:** `runlog.append` / `runlog.read`, sealed chunks per run id,
