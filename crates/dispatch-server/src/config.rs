@@ -18,6 +18,11 @@ pub struct Config {
     /// Offer a sign-in that asks no provider (`DISPATCH_DEV_LOGIN=1`). Never
     /// on a server reached over https.
     pub dev_login: bool,
+    /// How long a device may be quiet before the line says it went silent.
+    pub silence_ms: i64,
+    /// Messages a second a connection may send, and in one burst.
+    pub rate_per_s: u32,
+    pub rate_burst: u32,
 }
 
 impl Config {
@@ -29,6 +34,9 @@ impl Config {
             port: 0,
             public_url: "http://127.0.0.1".into(),
             dev_login: false,
+            silence_ms: crate::home::presence::SILENCE_MS,
+            rate_per_s: 50,
+            rate_burst: 200,
         }
     }
 
@@ -52,6 +60,14 @@ impl Config {
             public_url,
             bind,
             port,
+            silence_ms: match var("DISPATCH_SILENCE_MS") {
+                Some(v) => v
+                    .parse()
+                    .map_err(|_| format!("DISPATCH_SILENCE_MS `{v}` is not a number"))?,
+                None => crate::home::presence::SILENCE_MS,
+            },
+            rate_per_s: 50,
+            rate_burst: 200,
         })
     }
 }

@@ -242,6 +242,7 @@ impl Accounts {
     }
 
     /// Sign one device out. Only its owner or a team admin may.
+    /// Returns the device's row.
     pub fn revoke_device(&self, team: &str, id: &str, by: &str) -> Result<i64, RpcError> {
         let devices = self.devices_of(team)?;
         let device = devices
@@ -270,6 +271,19 @@ impl Accounts {
             ))?;
             let rows = stmt.query_map([team], device_of)?;
             Ok(rows.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// A device by its row, signed out or not.
+    pub fn device_by_row(&self, row: i64) -> Result<Option<Device>, RpcError> {
+        self.tx(|conn| {
+            Ok(conn
+                .query_row(
+                    &format!("SELECT {DEVICE_COLUMNS} FROM devices WHERE row = ?1"),
+                    [row],
+                    device_of,
+                )
+                .optional()?)
         })
     }
 

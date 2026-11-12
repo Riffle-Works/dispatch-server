@@ -1,0 +1,233 @@
+//! One core's connection: rate-limited, checked against its device token on
+//! every message, answering from its team's home, and forwarding what the
+//! home announces.
+
+use std::sync::Arc;
+
+use axum::extract::ws::{Message, WebSocket};
+use futures_util::{SinkExt, StreamExt};
+use kernel::methods::{Caller, Transport};
+use kernel::rpc::{self, ErrorKind, RpcError};
+use serde_json::{Value, json};
+use tokio::sync::broadcast::error::RecvError;
+
+use super::bucket::Bucket;
+use crate::accounts::Device;
+use crate::app::App;
+use crate::home::{Fact, Home, Notice};
+use crate::log::{Field, line};
+
+/// Methods that change what the home stores. A team whose hosted service is
+/// paused may still read, export and manage its devices, not add content.
+const CONTENT_WRITES: &[&str] = &[
+    "sealed.create",
+    "sealed.submit",
+    "sealed.putSnapshot",
+    "runlog.append",
+    "team.putInvite",
+];
+
+/// Whether a method is one the home answers.
+fn home_method(method: &str) -> bool {
+    ["team.", "sealed.", "runlog.", "line."]
+        .iter()
+        .any(|p| method.starts_with(p))
+}
+
+/// A method's answer: a result made here, or the home's whole response
+/// (none for a notification).
+enum Answered {
+    Here(Value),
+    Home(Option<Value>),
+}
+
+/// What one message from the core leads to.
+enum Step {
+    Answer(Option<Value>),
+    Close(Value),
+}
+
+struct Conn {
+    app: Arc<App>,
+    device: Device,
+    home: Arc<Home>,
+    bucket: Bucket,
+}
+
+pub async fn serve(app: Arc<App>, device: Device, home: Arc<Home>, socket: WebSocket) {
+    let (mut sink, mut source) = socket.split();
+    let mut notices = home.parts.hub.subscribe();
+    let now = app.clock.now();
+    let (per_s, burst) = (app.config.rate_per_s, app.config.rate_burst);
+    let mut conn = Conn {
+        bucket: Bucket::new(per_s, burst, now),
+        app,
+        device,
+        home,
+    };
+    loop {
+        tokio::select! {
+            frame = source.next() => {
+                let text = match frame {
+                    Some(Ok(Message::Text(text))) => text.to_string(),
+                    Some(Ok(Message::Binary(bytes))) => String::from_utf8_lossy(&bytes).into_owned(),
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                };
+                match conn.receive(text).await {
+                    Step::Answer(Some(answer)) => {
+                        if sink.send(Message::text(answer.to_string())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Step::Answer(None) => {}
+                    Step::Close(last) => {
+                        let _ = sink.send(Message::text(last.to_string())).await;
+                        break;
+                    }
+                }
+            }
+            notice = notices.recv() => match notice {
+                Ok(Notice::Text(text)) => {
+                    if sink.send(Message::text(text)).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(Notice::Kick(row)) if row == conn.device.row || row == -1 => break,
+                Ok(Notice::Kick(_)) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => break,
+            },
+        }
+    }
+    let _ = sink.close().await;
+    line("link.close", &[("device", Field::Word(&conn.device.id))]);
+}
+
+impl Conn {
+    async fn receive(&mut self, text: String) -> Step {
+        let started = self.app.clock.now();
+        let request = match rpc::parse_request(&text) {
+            Ok(request) => request,
+            Err(bad) => return Step::Answer(Some(rpc::response_err(bad.id.as_ref(), &bad.error))),
+        };
+        if !self.bucket.take(started) {
+            let slow = RpcError::new(ErrorKind::Unavailable, "too many messages; slow down")
+                .hint("Wait a second and try again.");
+            return Step::Answer(request.id.map(|id| rpc::response_err(Some(&id), &slow)));
+        }
+        if !self
+            .app
+            .accounts
+            .device_live(self.device.row)
+            .unwrap_or(false)
+        {
+            let gone = RpcError::new(ErrorKind::Forbidden, "this device was signed out")
+                .hint("Sign the core in again with `dispatch-server login`.");
+            return Step::Close(rpc::response_err(request.id.as_ref(), &gone));
+        }
+        self.seen(started);
+        let method = request.method.clone();
+        let outcome = self.call(&method, &text).await;
+        let kind = match &outcome {
+            Ok(_) => "ok",
+            Err(e) => e.kind.as_str(),
+        };
+        line(
+            "rpc",
+            &[
+                ("team", Field::Word(&self.device.team)),
+                (
+                    "method",
+                    Field::Word(if self.known(&method) {
+                        &method
+                    } else {
+                        "unknown"
+                    }),
+                ),
+                (
+                    "bytes",
+                    Field::Num(i64::try_from(text.len()).unwrap_or(i64::MAX)),
+                ),
+                ("outcome", Field::Word(kind)),
+                ("ms", Field::Num(self.app.clock.now() - started)),
+            ],
+        );
+        let Some(id) = request.id else {
+            return Step::Answer(None);
+        };
+        Step::Answer(Some(match outcome {
+            Ok(Answered::Here(result)) => rpc::response_ok(&id, &result),
+            Ok(Answered::Home(Some(answer))) => answer,
+            Ok(Answered::Home(None)) => rpc::response_ok(&id, &Value::Null),
+            Err(error) => rpc::response_err(Some(&id), &error),
+        }))
+    }
+
+    /// Note the device spoke; on its first word after silence, say so in
+    /// the line.
+    fn seen(&self, now: i64) {
+        let fresh = self
+            .home
+            .parts
+            .presence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .touch(self.device.row, now);
+        if fresh {
+            let _ = self.app.accounts.touch_device(self.device.row, now);
+            let keys = self.home.keys_devices(self.device.row).unwrap_or_default();
+            let _ = self.home.parts.fact(&Fact::Connected {
+                account: self.device.id.clone(),
+                keys,
+            });
+        }
+    }
+
+    /// Answer a method: a few here, the rest from the team's home.
+    async fn call(&self, method: &str, text: &str) -> Result<Answered, RpcError> {
+        match method {
+            "core.status" => return Ok(Answered::Here(self.status())),
+            "machine.whoami" => return Ok(Answered::Here(json!({ "id": self.app.server_id }))),
+            "server.standing" => {
+                return Ok(Answered::Here(self.app.standing(&self.device.team)?));
+            }
+            m if home_method(m) => {}
+            m => {
+                return Err(RpcError::new(
+                    ErrorKind::MethodNotFound,
+                    format!("no method `{m}` on this server"),
+                ));
+            }
+        }
+        if CONTENT_WRITES.contains(&method) {
+            self.app.may_write(&self.device.team)?;
+        }
+        let home = self.home.clone();
+        let caller = Caller::session(Transport::WebSocket, self.device.row);
+        let text = text.to_owned();
+        let answer = tokio::task::spawn_blocking(move || home.kernel.handle(caller, &text, None))
+            .await
+            .map_err(|_| RpcError::internal("the home's worker stopped"))?;
+        match answer {
+            Some(a) if a.get("error").is_some() => Err(RpcError::from_json(&a["error"])),
+            other => Ok(Answered::Home(other)),
+        }
+    }
+    /// Whether a method name is one this server serves, so an unknown one
+    /// is logged as `unknown` and never as what the caller typed.
+    fn known(&self, method: &str) -> bool {
+        matches!(method, "core.status" | "machine.whoami" | "server.standing")
+            || self.home.kernel.table().get(method).is_some()
+    }
+
+    fn status(&self) -> Value {
+        json!({
+            "name": "dispatch-server",
+            "version": env!("CARGO_PKG_VERSION"),
+            "session": "server",
+            "pid": 0,
+            "startedAtMs": self.app.started_ms,
+            "seq": 0,
+        })
+    }
+}

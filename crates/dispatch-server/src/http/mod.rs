@@ -18,6 +18,7 @@ pub struct Running {
     pub addr: SocketAddr,
     pub app: Arc<App>,
     pub task: JoinHandle<std::io::Result<()>>,
+    sweeper: JoinHandle<()>,
 }
 
 impl Running {
@@ -30,6 +31,7 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         self.task.abort();
+        self.sweeper.abort();
     }
 }
 
@@ -37,6 +39,7 @@ fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .merge(crate::web::routes())
+        .merge(crate::link::routes())
         .with_state(app)
 }
 
@@ -50,5 +53,11 @@ pub async fn start(config: Config, deps: Deps) -> Result<Running, String> {
     let app = App::open(config, deps)?;
     let routes = router(app.clone());
     let task = tokio::spawn(async move { axum::serve(listener, routes).await });
-    Ok(Running { addr, app, task })
+    let sweeper = tokio::spawn(crate::sweep::run(app.clone()));
+    Ok(Running {
+        addr,
+        app,
+        task,
+        sweeper,
+    })
 }

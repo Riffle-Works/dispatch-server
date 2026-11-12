@@ -24,6 +24,8 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/teams/{id}/invites", post(invite))
         .route("/teams/{id}/remove", post(remove))
         .route("/teams/{id}/devices/revoke", post(revoke))
+        .route("/teams/{id}/export", get(export))
+        .route("/teams/{id}/delete", post(delete))
         .route("/join/{token}", get(join_page).post(join))
 }
 
@@ -130,6 +132,14 @@ fn team_body(app: &App, user: &User, team: &Team, role: Role) -> Result<String, 
             button(&format!("{path}/invites"), "Make an invite link", &[])
         );
         body.push_str(&crate::web::billing_section(app, team));
+        let _ = write!(
+            body,
+            "<h2>Your data</h2><p><a href=\"{path}/export\">Export the team's sealed data</a> \
+             (a file another server can import; it stays sealed).</p><form method=\"post\" \
+             action=\"{path}/delete\">Delete the team and everything it stored here: type its \
+             name <input name=\"confirm\" required> <button>Delete</button></form>",
+            path = esc(&path)
+        );
     }
     body.push_str(&link_steps(app, team));
     Ok(body)
@@ -269,6 +279,59 @@ async fn join(
     };
     match app.accounts.accept_invite(&token, &user.id) {
         Ok(team) => Redirect::to(&format!("/teams/{}", team.id)).into_response(),
+        Err(e) => pages::error(Some(&user), &e),
+    }
+}
+
+async fn export(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(user) = signed_in(&app, &headers) else {
+        return to_sign_in(&format!("/teams/{id}"));
+    };
+    match admin_of(&app, &user, &id).and_then(|team| app.export_team(&team.id)) {
+        Ok(bundle) => (
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json".to_owned(),
+                ),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{id}.json\""),
+                ),
+            ],
+            bundle.to_string(),
+        )
+            .into_response(),
+        Err(e) => pages::error(Some(&user), &e),
+    }
+}
+
+async fn delete(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Form(f): Fields,
+) -> Response {
+    if let Some(refused) = cross_site(&app, &headers) {
+        return refused;
+    }
+    let Some(user) = signed_in(&app, &headers) else {
+        return to_sign_in(&format!("/teams/{id}"));
+    };
+    let done = admin_of(&app, &user, &id).and_then(|team| {
+        if f.get("confirm").map(String::as_str) != Some(team.name.as_str()) {
+            return Err(RpcError::invalid_params(
+                "type the team's name to delete it",
+            ));
+        }
+        app.delete_team(&team.id)
+    });
+    match done {
+        Ok(()) => Redirect::to("/").into_response(),
         Err(e) => pages::error(Some(&user), &e),
     }
 }

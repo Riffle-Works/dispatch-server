@@ -15,12 +15,12 @@ pub struct Server {
     pub data: tempfile::TempDir,
 }
 
-pub fn deps() -> Deps {
+pub fn deps(clock: Clock) -> Deps {
     Deps {
         providers: Providers::default()
             .with(Arc::new(Fake { name: "github" }))
             .with(Arc::new(Fake { name: "linear" })),
-        clock: Clock::system(),
+        clock,
     }
 }
 
@@ -31,10 +31,15 @@ impl Server {
 
     /// Start with the config changed by `edit`.
     pub async fn start_with(edit: impl FnOnce(&mut Config)) -> Server {
+        Server::start_full(edit, Clock::system()).await
+    }
+
+    /// Start with the config changed by `edit` and the given clock.
+    pub async fn start_full(edit: impl FnOnce(&mut Config), clock: Clock) -> Server {
         let data = tempfile::tempdir().unwrap();
         let mut config = Config::local(data.path().to_path_buf());
         edit(&mut config);
-        let running = dispatch_server::start(config, deps()).await.unwrap();
+        let running = dispatch_server::start(config, deps(clock)).await.unwrap();
         Server { running, data }
     }
 
@@ -170,5 +175,41 @@ impl Browser {
             .unwrap();
         assert_eq!(token["status"], "ok", "{token}");
         token["token"].as_str().unwrap().to_owned()
+    }
+}
+
+/// A team on a server: its admin's browser, its id, and a signed-in device.
+pub struct TeamFixture {
+    pub admin: Browser,
+    pub id: String,
+    pub token: String,
+}
+
+impl Server {
+    /// A team named `name` whose admin signed in as `login` and approved one
+    /// device.
+    pub async fn team(&self, login: &str, name: &str) -> TeamFixture {
+        let mut admin = self.browser();
+        admin.sign_in("github", login, login).await;
+        let id = admin.create_team(name).await;
+        let token = admin.approve_device(&id, &format!("{login}-laptop")).await;
+        TeamFixture { admin, id, token }
+    }
+
+    /// Every file the server wrote, as text, to search for plaintext.
+    pub fn all_bytes(&self) -> String {
+        fn walk(dir: &std::path::Path, out: &mut String) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if let Ok(bytes) = std::fs::read(&path) {
+                    out.push_str(&String::from_utf8_lossy(&bytes));
+                }
+            }
+        }
+        let mut out = String::new();
+        walk(self.data.path(), &mut out);
+        out
     }
 }
