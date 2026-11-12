@@ -146,7 +146,7 @@ impl Accounts {
         self.tx(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT u.id, u.login, u.name, m.role, m.joined_ms FROM members m
-                 JOIN users u ON u.id = m.user_id WHERE m.team_id = ?1 ORDER BY m.joined_ms",
+                 JOIN users u ON u.id = m.user_id WHERE m.team_id = ?1 ORDER BY m.joined_ms, m.rowid",
             )?;
             let rows = stmt.query_map([team], |r| {
                 Ok(Member {
