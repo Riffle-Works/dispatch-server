@@ -257,8 +257,10 @@ new owner under this policy.
   and your devices, website sessions, sign-in codes, sign-in methods and
   account are deleted. Your handle and your GitHub or Linear ids are freed:
   someone else may take the handle, and signing in again makes a new account.
-  Facts already on a team's line that name your account id stay with that team
-  until the team is deleted.
+  Each device keeps only its id and its team, signed out and no longer tied to
+  you, so its number is never given to another device. Facts already on a
+  team's line that name your account id stay with that team until the team is
+  deleted.
 
 > Decide: which legal rights to list (for example access, correction,
 > deletion, portability and objection under the GDPR or UK GDPR, and the

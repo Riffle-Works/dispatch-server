@@ -162,7 +162,7 @@ fn a_member_leaves_on_their_own_and_the_only_admin_cannot() {
 #[test]
 fn deleting_an_account_removes_its_rows_and_frees_its_handle() {
     let db = db();
-    let (team, bob, token, _) = team_with_device(&db);
+    let (team, bob, token, device) = team_with_device(&db);
     db.link(&bob.id, &linear("uuid-b", "bob")).unwrap();
     db.start_web_session(&bob.id).unwrap();
     db.start_device_code("waiting").unwrap();
@@ -181,6 +181,14 @@ fn deleting_an_account_removes_its_rows_and_frees_its_handle() {
     assert_eq!(left[0].0, team.id);
     assert_eq!(db.device_by_token(&token).unwrap(), None);
     assert_eq!(db.user(&bob.id).unwrap(), None);
+    // Its row number stays taken, signed out, so no new device inherits the
+    // keys a team home recorded under it.
+    let kept = db
+        .device_by_row(device.row)
+        .unwrap()
+        .expect("the row is kept");
+    assert_eq!((kept.user.as_str(), kept.client.as_str()), ("deleted", ""));
+    assert!(!db.device_live(device.row).unwrap(), "signed out");
     for table in [
         "devices",
         "web_sessions",

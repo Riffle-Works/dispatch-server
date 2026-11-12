@@ -120,7 +120,11 @@ impl Accounts {
                 left.push((team.id.clone(), drop_member(conn, &team.id, user)?));
             }
             for sql in [
-                "DELETE FROM devices WHERE user_id = ?1",
+                // Device rows stay as signed-out placeholders: team homes map
+                // keys by row number, and SQLite reuses a deleted top row's.
+                "UPDATE devices SET user_id = 'deleted', token_hash = 'deleted:' || id,
+                     client = '', created_ms = 0, last_seen_ms = NULL, revoked = 1
+                 WHERE user_id = ?1",
                 "DELETE FROM device_codes WHERE user_id = ?1",
                 "DELETE FROM web_sessions WHERE user_id = ?1",
                 "DELETE FROM identities WHERE user_id = ?1",

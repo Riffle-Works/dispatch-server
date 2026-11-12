@@ -50,7 +50,8 @@ for those decisions.
     API with a device token (`/api/team/leave`, `/api/account/delete`,
     `/api/account/export`). Leaving or deleting is refused while the person is
     a team's only admin; an admin can now make another member an admin.
-    Deleting an account deletes its devices, web sessions, sign-in codes,
+    Deleting an account signs out its devices (each keeps only its id and
+    team, so its row number is never reused), and deletes its web sessions, sign-in codes,
     sign-in methods and account row, and **frees its handle and provider
     ids**: anyone may take the handle, and the same GitHub or Linear account
     signs up afresh as a new account. Invites and teams that named the person
