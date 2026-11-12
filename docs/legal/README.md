@@ -33,7 +33,10 @@ for those decisions.
    long; a deleted team survives in earlier backups until they expire.
 9. Whether to sweep, after a set time, the records that today live for the
    life of the team: connection facts, signed-out device records, used
-   invites, expired web sessions and expired sign-in codes.
+   invites, expired web sessions and expired sign-in codes. **Built for
+   expired sessions and codes** (an hourly sweep deletes expired web sessions
+   and expired device sign-in codes, `src/sweep.rs`); the rest still to
+   decide.
 10. How long a paused, unpaid team's sealed data is kept before deletion
     (today: forever).
 11. Whether the subprocessor list (Railway, Stripe, GitHub, Linear) is
@@ -41,12 +44,24 @@ for those decisions.
     hosts the data in.
 12. How we answer legal requests for data, and whether we tell affected users.
 13. Whether to keep the sale-or-merger clause and its wording.
-14. Self-service gaps: no way today for a member to leave a team on their own,
-    to delete their account, or to download their own account data. Build them
-    or handle by email, and decide what happens to a deleted person's handle
-    and provider ids.
-15. Whether deleting a team should also cancel its Stripe subscription (today
-    it does not). Also in the terms.
+14. Self-service gaps. **Built:** a member leaves a team on their own (its
+    seat released as when an admin removes them), deletes their account, and
+    downloads their own account data as JSON, on the website and through the
+    API with a device token (`/api/team/leave`, `/api/account/delete`,
+    `/api/account/export`). Leaving or deleting is refused while the person is
+    a team's only admin; an admin can now make another member an admin.
+    Deleting an account deletes its devices, web sessions, sign-in codes,
+    sign-in methods and account row, and **frees its handle and provider
+    ids**: anyone may take the handle, and the same GitHub or Linear account
+    signs up afresh as a new account. Invites and teams that named the person
+    keep their row but name `deleted`. Facts already on a team's line (which
+    name the person's account id) stay with the team, like the rest of its
+    line (item 9).
+15. Whether deleting a team should also cancel its Stripe subscription.
+    **Built:** deleting a team cancels a live subscription at Stripe at once
+    (no proration or refund, see item 21), before anything is deleted; if
+    Stripe refuses, nothing is deleted and the admin can try again. Also in
+    the terms.
 16. Which legal rights to list (GDPR / UK GDPR, California), legal bases for
     processing, supervisory-authority wording, and whether an EU or UK
     representative is needed.
@@ -56,8 +71,10 @@ for those decisions.
 
 ### Terms of service
 
-18. How people accept the terms: the sign-in page links to neither document
-    today.
+18. How people accept the terms. **Built:** the sign-in page says "By
+    signing in you accept the terms of service and the privacy policy", linking
+    `/terms` and `/privacy`, which serve these two files as written. Decide
+    whether that is enough (versus a checkbox) once the drafts are final.
 19. Price per seat, currency, billing period, and sales tax or VAT.
 20. Free seats (`DISPATCH_FREE_SEATS`, default 0) and whether there is a free
     trial.
@@ -88,7 +105,8 @@ Checked in the code on 2026-11-12. If any changes, the drafts must change too.
   SHA-256 hashes (`src/accounts/mod.rs`). Web sessions last 30 days, membership
   invites 7 days, device codes 15 minutes.
 - Run logs are deleted after 30 days by an hourly sweep
-  (`src/home/runlog.rs`, `src/sweep.rs`). Nothing else expires on its own.
+  (`src/home/runlog.rs`, `src/sweep.rs`). The same sweep deletes expired web
+  sessions and expired device sign-in codes. Nothing else expires on its own.
 - Silence is two minutes without a message (`src/home/presence.rs`);
   connected, silent, removed, revoked and lead facts are written in the clear
   to `line.db` and kept for the life of the team.
@@ -98,7 +116,11 @@ Checked in the code on 2026-11-12. If any changes, the drafts must change too.
 - The log (`src/log.rs`) holds only server-chosen words, ids and numbers: no
   params, sealed values, tokens, cookies, queries, invite-link secrets or IP
   addresses. Per-IP rate-limit counts live in memory only (`src/http/limits.rs`).
-- Export is admin-only and sealed; team delete removes the team's directory and
-  its accounts rows (`src/web/teams.rs`, `src/app.rs`). Account rows are never
-  deleted by any code path.
+- Team export is admin-only and sealed; team delete cancels a live Stripe
+  subscription, then removes the team's accounts rows and its directory
+  (`src/web/team_exit.rs`, `src/app.rs`). A person's own export holds their
+  account rows and the line's facts about their devices, never a secret or
+  sealed content; deleting an account removes its rows
+  (`src/accounts/self_service.rs`, `src/self_service.rs`). `accounts.db` and
+  each `team.db` overwrite deleted rows (`secure_delete`).
 - The server is Elastic-2.0 (`LICENSE`).

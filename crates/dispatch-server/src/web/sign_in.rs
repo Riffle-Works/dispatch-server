@@ -236,8 +236,9 @@ async fn home(
         let body = format!(
             "<p>Dispatch keeps your team's board in step across everyone's machines. This \
              server lines up and stores what your cores share, sealed with a key it never \
-             has.</p>{}",
-            sign_in_links(&app, &next)
+             has.</p>{}{}",
+            sign_in_links(&app, &next),
+            super::legal::ACCEPT
         );
         return pages::page(None, "Sign in", &body).into_response();
     };
@@ -284,6 +285,7 @@ fn home_body(app: &App, user: &User) -> Result<String, kernel::rpc::RpcError> {
         );
     }
     body.push_str("<p><a href=\"/device\">Approve a device</a></p>");
+    body.push_str(&super::account::section(user));
     Ok(body)
 }
 

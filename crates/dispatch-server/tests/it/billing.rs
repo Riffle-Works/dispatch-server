@@ -16,7 +16,7 @@ use crate::support::Server;
 
 const START: i64 = 1_800_000_000_000;
 
-async fn webhook(server: &Server, now_ms: i64, event: &serde_json::Value) -> u16 {
+pub async fn webhook(server: &Server, now_ms: i64, event: &serde_json::Value) -> u16 {
     let body = event.to_string();
     let t = now_ms / 1000;
     reqwest::Client::new()

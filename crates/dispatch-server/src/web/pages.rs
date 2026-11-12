@@ -1,6 +1,7 @@
 //! The website's HTML: one plain layout, no scripts, nothing from elsewhere.
-//! The website is four things (sign in, set up a team, invite, pay); team
-//! content never appears here, because the server cannot read it.
+//! The website is sign in, set up a team, invite, pay, and leave or delete
+//! your own account; team content never appears here, because the server
+//! cannot read it.
 
 use std::fmt::Write as _;
 
@@ -31,7 +32,8 @@ padding:0 1rem;color:#1a1a1a;background:#fff}@media(prefers-color-scheme:dark){b
 background:#151515}a{color:#8ab4f8}}h1{font-size:1.4rem}code,.code{font-family:ui-monospace,monospace;\
 background:rgba(127,127,127,.15);padding:.1rem .3rem;border-radius:4px;word-break:break-all}\
 form.inline{display:inline}button{font:inherit;padding:.3rem .8rem}.note{border-left:3px solid \
-#d97706;padding:.3rem .8rem}table{border-collapse:collapse}td{padding:.2rem .8rem .2rem 0}";
+#d97706;padding:.3rem .8rem}table{border-collapse:collapse}td{padding:.2rem .8rem .2rem 0}\
+pre.doc{white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace}";
 
 /// A whole page.
 pub fn page(user: Option<&User>, title: &str, body: &str) -> Html<String> {
@@ -57,17 +59,23 @@ pub fn message(user: Option<&User>, status: StatusCode, title: &str, text: &str)
     (status, page(user, title, &format!("<p>{}</p>", esc(text)))).into_response()
 }
 
-/// An error as a page.
-pub fn error(user: Option<&User>, err: &RpcError) -> Response {
-    let status = match err.kind {
+/// The HTTP status an error answers with.
+pub fn status_of(err: &RpcError) -> StatusCode {
+    match err.kind {
         ErrorKind::NotFound => StatusCode::NOT_FOUND,
         ErrorKind::Forbidden => StatusCode::FORBIDDEN,
         ErrorKind::Conflict => StatusCode::CONFLICT,
+        ErrorKind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         ErrorKind::InvalidParams | ErrorKind::InvalidRequest | ErrorKind::Parse => {
             StatusCode::BAD_REQUEST
         }
         _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
+    }
+}
+
+/// An error as a page.
+pub fn error(user: Option<&User>, err: &RpcError) -> Response {
+    let status = status_of(err);
     let text = if status == StatusCode::INTERNAL_SERVER_ERROR {
         "Something went wrong on the server."
     } else {

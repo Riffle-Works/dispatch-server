@@ -7,6 +7,7 @@
 
 mod devices;
 mod lead;
+mod self_service;
 mod teams;
 #[cfg(test)]
 mod tests;
@@ -66,7 +67,11 @@ impl Accounts {
     /// Open (creating if needed) `accounts.db` in `dir`.
     pub fn open(dir: &Path, clock: Clock) -> Result<Accounts, RpcError> {
         std::fs::create_dir_all(dir).map_err(|e| RpcError::internal(e.to_string()))?;
-        let store = Store::open(&dir.join("accounts.db"), &all_migrations())?;
+        let mut store = Store::open(&dir.join("accounts.db"), &all_migrations())?;
+        // A deleted account's rows are overwritten, not left in free pages.
+        store
+            .conn_mut()
+            .pragma_update(None, "secure_delete", "ON")?;
         Ok(Accounts {
             store: Mutex::new(store),
             clock,

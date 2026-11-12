@@ -24,15 +24,13 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/teams/{id}/invites", post(invite))
         .route("/teams/{id}/remove", post(remove))
         .route("/teams/{id}/devices/revoke", post(revoke))
-        .route("/teams/{id}/export", get(export))
-        .route("/teams/{id}/delete", post(delete))
         .route("/join/{token}", get(join_page).post(join))
 }
 
-type Fields = Form<HashMap<String, String>>;
+pub(super) type Fields = Form<HashMap<String, String>>;
 
 /// The signed-in person and the team, when they are in it.
-fn member_of(app: &App, user: &User, team: &str) -> Result<(Team, Role), RpcError> {
+pub(super) fn member_of(app: &App, user: &User, team: &str) -> Result<(Team, Role), RpcError> {
     let role = app
         .accounts
         .role(team, &user.id)?
@@ -44,7 +42,7 @@ fn member_of(app: &App, user: &User, team: &str) -> Result<(Team, Role), RpcErro
     Ok((team, role))
 }
 
-fn admin_of(app: &App, user: &User, team: &str) -> Result<Team, RpcError> {
+pub(super) fn admin_of(app: &App, user: &User, team: &str) -> Result<Team, RpcError> {
     match member_of(app, user, team)? {
         (team, Role::Admin) => Ok(team),
         _ => Err(RpcError::new(
@@ -97,11 +95,17 @@ fn team_body(app: &App, user: &User, team: &Team, role: Role) -> Result<String, 
     let mut body = crate::web::billing_notice(app, team);
     body.push_str("<h2>Members</h2><table>");
     for m in app.accounts.members(&team.id)? {
-        let remove = if admin && m.user.id != user.id {
-            button(&format!("{path}/remove"), "Remove", &[("user", &m.user.id)])
-        } else {
-            String::new()
-        };
+        let mut remove = String::new();
+        if admin && m.user.id != user.id {
+            remove = button(&format!("{path}/remove"), "Remove", &[("user", &m.user.id)]);
+            if m.role == Role::Member {
+                remove.push_str(&button(
+                    &format!("{path}/admins"),
+                    "Make admin",
+                    &[("user", &m.user.id)],
+                ));
+            }
+        }
         let _ = write!(
             body,
             "<tr><td>@{}</td><td>{}</td><td>{remove}</td></tr>",
@@ -158,6 +162,12 @@ fn team_body(app: &App, user: &User, team: &Team, role: Role) -> Result<String, 
             path = esc(&path)
         );
     }
+    let _ = write!(
+        body,
+        "<h2>Leave</h2><p>Leaving signs out your devices on this team; your teammates' \
+         devices then start a new team key you never get. {}</p>",
+        button(&format!("{path}/leave"), "Leave the team", &[])
+    );
     body.push_str(&link_steps(app, team));
     Ok(body)
 }
@@ -235,7 +245,7 @@ async fn remove(
 }
 
 /// Bring the subscription's seats to the member count, in the background.
-fn sync_seats(app: &Arc<App>, team: &str) {
+pub(super) fn sync_seats(app: &Arc<App>, team: &str) {
     let (app, team) = (app.clone(), team.to_owned());
     tokio::spawn(async move {
         if app.sync_seats(&team).await.is_err() {
@@ -315,59 +325,6 @@ async fn join(
             sync_seats(&app, &team.id);
             Redirect::to(&format!("/teams/{}", team.id)).into_response()
         }
-        Err(e) => pages::error(Some(&user), &e),
-    }
-}
-
-async fn export(
-    State(app): State<Arc<App>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    let Some(user) = signed_in(&app, &headers) else {
-        return to_sign_in(&format!("/teams/{id}"));
-    };
-    match admin_of(&app, &user, &id).and_then(|team| app.export_team(&team.id)) {
-        Ok(bundle) => (
-            [
-                (
-                    axum::http::header::CONTENT_TYPE,
-                    "application/json".to_owned(),
-                ),
-                (
-                    axum::http::header::CONTENT_DISPOSITION,
-                    format!("attachment; filename=\"{id}.json\""),
-                ),
-            ],
-            bundle.to_string(),
-        )
-            .into_response(),
-        Err(e) => pages::error(Some(&user), &e),
-    }
-}
-
-async fn delete(
-    State(app): State<Arc<App>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-    Form(f): Fields,
-) -> Response {
-    if let Some(refused) = cross_site(&app, &headers) {
-        return refused;
-    }
-    let Some(user) = signed_in(&app, &headers) else {
-        return to_sign_in(&format!("/teams/{id}"));
-    };
-    let done = admin_of(&app, &user, &id).and_then(|team| {
-        if f.get("confirm").map(String::as_str) != Some(team.name.as_str()) {
-            return Err(RpcError::invalid_params(
-                "type the team's name to delete it",
-            ));
-        }
-        app.delete_team(&team.id)
-    });
-    match done {
-        Ok(()) => Redirect::to("/").into_response(),
         Err(e) => pages::error(Some(&user), &e),
     }
 }

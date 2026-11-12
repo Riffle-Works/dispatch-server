@@ -164,9 +164,9 @@ list is signed in by a device already on it.
 | What                                                   | How long                                                                                              |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | Account (handle, name, provider ids)                   | Until the account is deleted. See "Your choices".                                                     |
-| Website session                                        | Up to 30 days, or until you sign out.                                                                 |
+| Website session                                        | Up to 30 days, or until you sign out; deleted within an hour of expiring.                              |
 | Sign-in flow cookie                                    | 10 minutes.                                                                                           |
-| Device sign-in code                                    | Usable for 15 minutes.                                                                                |
+| Device sign-in code                                    | Usable for 15 minutes; deleted within an hour of expiring.                                            |
 | Membership invite                                      | Usable for 7 days or one use; the record of who used it stays with the team.                          |
 | Team, members, roles                                   | Until the team is deleted. A removed member's row is deleted when they are removed.                   |
 | Device records                                         | Until the team is deleted. A signed-out device's record is kept, marked signed out.                   |
@@ -191,10 +191,10 @@ data listed above.
 > are stored, and how long they are kept. A deleted team stays in any backup
 > taken before it was deleted until that backup expires.
 
-> Decide: whether to keep connection facts, signed-out device records, used
-> invites and expired web sessions and sign-in codes for the life of the team,
-> or to sweep them after a set time. Today nothing removes them except
-> deleting the team.
+> Decide: whether to keep connection facts, signed-out device records and used
+> invites for the life of the team, or to sweep them after a set time. Today
+> nothing removes them except deleting the team. (Expired website sessions and
+> sign-in codes are already swept hourly.)
 
 > Decide: how long a paused, unpaid team's sealed data is kept before we may
 > delete it. Today the server never deletes it for not paying.
@@ -237,21 +237,28 @@ new owner under this policy.
   readable state.
 - **Delete a team.** A team admin can delete a team from its page. That deletes
   the team's directory (all sealed data, run logs and connection facts) and its
-  members, invites, devices, sign-in codes and billing record. It does not
-  cancel the Stripe subscription by itself.
-- **Leave a team.** A team admin can remove any member, including you. Removing
-  a member signs out all of their devices; your teammates' devices then start
-  a new team key you never get. You keep what your devices already had.
+  members, invites, devices, sign-in codes and billing record, and cancels
+  the team's Stripe subscription at once. If Stripe cannot cancel it, nothing
+  is deleted and the admin can try again.
+- **Leave a team.** You can leave a team from its page (or from a signed-in
+  device), unless you are its only admin: make another member an admin first,
+  or delete the team. A team admin can also remove any member. Leaving or being
+  removed signs out all of your devices on the team and releases your seat;
+  your teammates' devices then start a new team key you never get. You keep
+  what your devices already had.
 - **Sign out a device.** You can sign out any of your devices, and an admin can
   sign out any device on the team. The device is cut off at once.
-- **Your account.** [HOW TO DELETE OR GET A COPY OF YOUR ACCOUNT DATA]
-
-> Decide: today there is no button for a member to leave a team on their own,
-> and no way to delete an account or download your own account data from the
-> website. Decide whether to build these or handle them by email, and what
-> happens to a person's handle and provider ids when they ask to be deleted.
-
-> Decide: whether deleting a team should also cancel its Stripe subscription.
+- **A copy of your account data.** You can download, from the website or a
+  signed-in device, a JSON file of what we hold about you: your account,
+  sign-in methods, teams and roles, devices, and the connection facts about
+  your devices. It holds no one else's data, nothing sealed and no secret.
+- **Delete your account.** You can delete your account from the website or a
+  signed-in device, unless you are a team's only admin. You leave every team,
+  and your devices, website sessions, sign-in codes, sign-in methods and
+  account are deleted. Your handle and your GitHub or Linear ids are freed:
+  someone else may take the handle, and signing in again makes a new account.
+  Facts already on a team's line that name your account id stay with that team
+  until the team is deleted.
 
 > Decide: which legal rights to list (for example access, correction,
 > deletion, portability and objection under the GDPR or UK GDPR, and the

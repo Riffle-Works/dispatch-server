@@ -1,11 +1,13 @@
 //! The real Stripe client: Checkout for a new subscription, the billing
 //! portal for an existing customer, and seat changes by updating the
-//! subscription item's quantity with proration. Form-encoded calls to the
+//! subscription item's quantity with proration, and cancelling a deleted
+//! team's subscription at once. Form-encoded calls to the
 //! REST API with the secret key; nothing else of Stripe's is used.
 //!
 //! Docs: <https://docs.stripe.com/billing/subscriptions/quantities>,
 //! <https://docs.stripe.com/api/checkout/sessions/create>,
-//! <https://docs.stripe.com/api/customer_portal/sessions/create>.
+//! <https://docs.stripe.com/api/customer_portal/sessions/create>,
+//! <https://docs.stripe.com/api/subscriptions/cancel>.
 
 use serde::Deserialize;
 
@@ -35,9 +37,18 @@ impl Stripe {
     }
 
     async fn post(&self, path: &str, form: &[(&str, String)]) -> Result<Url, String> {
+        self.call(reqwest::Method::POST, path, form).await
+    }
+
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        form: &[(&str, String)],
+    ) -> Result<Url, String> {
         let res = self
             .http
-            .post(format!("{API}{path}"))
+            .request(method, format!("{API}{path}"))
             .basic_auth(&self.secret_key, None::<&str>)
             .form(form)
             .send()
@@ -114,6 +125,18 @@ impl Billing for Stripe {
             self.post(&format!("/subscriptions/{subscription}"), &form)
                 .await
                 .map(|_| ())
+        })
+    }
+
+    fn cancel<'a>(&'a self, subscription: &'a str) -> Pending<'a, ()> {
+        Box::pin(async move {
+            self.call(
+                reqwest::Method::DELETE,
+                &format!("/subscriptions/{subscription}"),
+                &[],
+            )
+            .await
+            .map(|_| ())
         })
     }
 

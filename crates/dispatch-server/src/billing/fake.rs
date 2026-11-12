@@ -2,6 +2,7 @@
 //! for tests.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Billing, Pending};
 
@@ -9,6 +10,10 @@ use super::{Billing, Pending};
 pub struct FakeBilling {
     /// Every seat count set, as (subscription, seats).
     pub seats: Mutex<Vec<(String, u32)>>,
+    /// Every subscription cancelled.
+    pub canceled: Mutex<Vec<String>>,
+    /// When set, cancelling fails as if Stripe did not answer.
+    pub refuse_cancel: AtomicBool,
 }
 
 /// The signing secret the fake's webhooks use.
@@ -29,6 +34,19 @@ impl Billing for FakeBilling {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push((subscription.to_owned(), seats));
+            Ok(())
+        })
+    }
+
+    fn cancel<'a>(&'a self, subscription: &'a str) -> Pending<'a, ()> {
+        Box::pin(async move {
+            if self.refuse_cancel.load(Ordering::SeqCst) {
+                return Err("Stripe did not answer".to_owned());
+            }
+            self.canceled
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(subscription.to_owned());
             Ok(())
         })
     }
