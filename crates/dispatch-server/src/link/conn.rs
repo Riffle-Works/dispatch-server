@@ -48,6 +48,15 @@ enum Step {
     Close(Value),
 }
 
+/// `presence.willing`'s params.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Willing {
+    /// The key team, as cores know it.
+    team: String,
+    willing: bool,
+}
+
 struct Conn {
     app: Arc<App>,
     device: Device,
@@ -55,6 +64,8 @@ struct Conn {
     bucket: Bucket,
     /// The challenge `link.challenge` gave, until answered.
     challenge: Option<Challenge>,
+    /// The key device this connection proved it holds.
+    proved: Option<String>,
 }
 
 pub async fn serve(app: Arc<App>, device: Device, home: Arc<Home>, socket: WebSocket) {
@@ -68,6 +79,7 @@ pub async fn serve(app: Arc<App>, device: Device, home: Arc<Home>, socket: WebSo
         device,
         home,
         challenge: None,
+        proved: None,
     };
     loop {
         tokio::select! {
@@ -184,6 +196,7 @@ impl Conn {
                 account: self.device.id.clone(),
                 keys,
             });
+            let _ = crate::lead::review(&self.app, &self.home);
         }
     }
 
@@ -202,6 +215,7 @@ impl Conn {
                 return Ok(Answered::Here(answer));
             }
             "link.prove" => return self.prove(params).map(Answered::Here),
+            "presence.willing" => return self.willing(params).map(Answered::Here),
             "core.status" => return Ok(Answered::Here(self.status())),
             "machine.whoami" => return Ok(Answered::Here(json!({ "id": self.app.server_id }))),
             "server.standing" => {
@@ -237,7 +251,33 @@ impl Conn {
         let message = prove::message(&challenge.nonce, &self.device.id, &self.device.team);
         self.home
             .bind_proven(self.device.row, &proof.device, &message, &proof.sig)?;
+        self.proved = Some(proof.device.clone());
         Ok(json!({ "bound": proof.device }))
+    }
+
+    /// Note whether this core's Overseer is willing to lead its key team,
+    /// held against the key device this connection proved, and choose the
+    /// team's lead again.
+    fn willing(&mut self, params: Value) -> Result<Value, RpcError> {
+        let p: Willing = serde_json::from_value(params)
+            .map_err(|e| RpcError::invalid_params(format!("presence.willing: {e}")))?;
+        if self.home.parts.keys_team()?.as_deref() != Some(p.team.as_str()) {
+            return Err(RpcError::not_found("this server does not host that team"));
+        }
+        let key = self.proved.clone().ok_or_else(|| {
+            RpcError::new(
+                ErrorKind::Forbidden,
+                "prove this connection's key device first (`link.prove`)",
+            )
+        })?;
+        self.home
+            .parts
+            .presence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_willing(self.device.row, &key, p.willing);
+        crate::lead::review(&self.app, &self.home)?;
+        Ok(json!({ "willing": p.willing }))
     }
 
     /// Whether a method name is one this server serves, so an unknown one
@@ -245,7 +285,12 @@ impl Conn {
     fn known(&self, method: &str) -> bool {
         matches!(
             method,
-            "core.status" | "machine.whoami" | "server.standing" | "link.challenge" | "link.prove"
+            "core.status"
+                | "machine.whoami"
+                | "server.standing"
+                | "link.challenge"
+                | "link.prove"
+                | "presence.willing"
         ) || self.home.kernel.table().get(method).is_some()
     }
 

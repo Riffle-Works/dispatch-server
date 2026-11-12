@@ -121,14 +121,27 @@ fn team_body(app: &App, user: &User, team: &Team, role: Role) -> Result<String, 
         } else {
             String::new()
         };
+        let first = if admin {
+            button(
+                &format!("{path}/devices/lead-first"),
+                "Lead first",
+                &[("device", &d.id)],
+            )
+        } else {
+            String::new()
+        };
         let _ = write!(
             body,
-            "<tr><td>{}</td><td>{}</td><td>{revoke}</td></tr>",
+            "<tr><td>{}</td><td>{}</td><td>{revoke}{first}</td></tr>",
             esc(&d.client),
             if mine { "yours" } else { "" }
         );
     }
-    body.push_str("</table>");
+    body.push_str(
+        "</table><p>The lead's Overseer acts for the whole team. It is the first connected \
+         device willing to lead: the one an admin last put first, then the next, then the \
+         earliest signed in.</p>",
+    );
     if admin {
         let _ = write!(
             body,

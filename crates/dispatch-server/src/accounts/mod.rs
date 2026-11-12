@@ -6,6 +6,7 @@
 //! token) is stored only as its SHA-256.
 
 mod devices;
+mod lead;
 mod teams;
 #[cfg(test)]
 mod tests;
@@ -123,6 +124,7 @@ fn all_migrations() -> Vec<Migration> {
     MIGRATIONS
         .iter()
         .chain(crate::billing::MIGRATIONS)
+        .chain(lead::MIGRATIONS)
         .copied()
         .collect()
 }

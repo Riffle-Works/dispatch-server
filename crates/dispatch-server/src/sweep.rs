@@ -1,5 +1,5 @@
-//! The server's own rounds: marking silent devices in each team's line, and
-//! deleting run logs past their 30 days.
+//! The server's own rounds: marking silent devices in each team's line,
+//! naming each team's lead again, and deleting run logs past their 30 days.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,6 +39,7 @@ pub fn round(app: &App, sweep_runs: bool) {
                 last_ms,
             });
         }
+        let _ = crate::lead::review(app, &home);
         if sweep_runs {
             let _ = home
                 .kernel

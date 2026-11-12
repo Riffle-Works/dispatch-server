@@ -2,6 +2,7 @@
 
 mod billing;
 mod device;
+mod lead;
 pub mod pages;
 mod sign_in;
 mod teams;
@@ -22,6 +23,7 @@ pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .merge(sign_in::routes())
         .merge(teams::routes())
+        .merge(lead::routes())
         .merge(device::routes())
         .merge(billing::routes())
 }

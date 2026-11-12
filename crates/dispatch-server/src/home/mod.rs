@@ -53,6 +53,8 @@ pub struct Parts {
     pub hub: broadcast::Sender<Notice>,
     pub clock: Clock,
     pub presence: Mutex<Presence>,
+    /// The key device the line last named to lead.
+    pub lead: Mutex<Option<String>>,
 }
 
 impl Parts {
@@ -86,10 +88,13 @@ impl Home {
         let dir = root.join(team);
         std::fs::create_dir_all(&dir).map_err(|e| RpcError::internal(e.to_string()))?;
         let (hub, _) = broadcast::channel(256);
+        let line = Line::open(&dir.join("line.db"))?;
+        let lead = Mutex::new(line.last_lead()?);
         let parts = Arc::new(Parts {
             team: team.to_owned(),
             logs: BlindLogs::new(dir.join("logs")),
-            line: Line::open(&dir.join("line.db"))?,
+            line,
+            lead,
             dir: dir.clone(),
             hub,
             clock,

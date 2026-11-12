@@ -36,6 +36,13 @@ pub enum Fact {
     MemberRemoved { user: String, keys: Vec<String> },
     /// One device was signed out.
     DeviceRevoked { account: String, keys: Vec<String> },
+    /// The key device whose core should lead the team now (none when no
+    /// connected device is willing), replacing `previous`. Advice: only the
+    /// named core writes the lead into the team's sealed projects.
+    LeadNamed {
+        device: Option<String>,
+        previous: Option<String>,
+    },
 }
 
 impl Fact {
@@ -63,6 +70,9 @@ impl Fact {
             }
             Fact::DeviceRevoked { account, keys } => {
                 json!({ "kind": "device.revoked", "accountDevice": account, "devices": keys })
+            }
+            Fact::LeadNamed { device, previous } => {
+                json!({ "kind": "lead.named", "device": device, "previous": previous })
             }
         }
     }
@@ -98,6 +108,24 @@ impl Line {
     /// Entries after `after`, at most `limit`.
     pub fn after(&self, after: u64, limit: u32) -> Result<Vec<sequence::Entry>, RpcError> {
         self.lock().entries_after(after, limit)
+    }
+
+    /// The device the line last named to lead, if any.
+    pub fn last_lead(&self) -> Result<Option<String>, RpcError> {
+        let log = self.lock();
+        let (mut after, mut lead) = (0, None);
+        loop {
+            let entries = log.entries_after(after, 2000)?;
+            let Some(last) = entries.last() else {
+                return Ok(lead);
+            };
+            after = last.n;
+            for e in &entries {
+                if e.command["kind"] == "lead.named" {
+                    lead = e.command["device"].as_str().map(str::to_owned);
+                }
+            }
+        }
     }
 
     /// Restore an entry exported elsewhere, at its own number.

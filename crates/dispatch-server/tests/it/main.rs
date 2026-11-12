@@ -7,6 +7,7 @@ mod e2e;
 mod health;
 mod invites;
 mod isolation;
+mod leads;
 mod link;
 mod liveness;
 mod ops;

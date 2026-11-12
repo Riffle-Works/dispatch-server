@@ -3,8 +3,10 @@
 //! The server sees silence for itself: a device that stops sending (its core
 //! polls every second) for longer than the limit is silent. Each device is
 //! reported silent once, and connected again once when it next speaks.
+//! It also keeps which devices said their Overseer is willing to lead, and
+//! with which proved key device, so the lead can be chosen among them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// How long a device may be quiet before it is silent: the spec's two
 /// minutes.
@@ -20,6 +22,8 @@ struct Seen {
 #[derive(Debug, Default)]
 pub struct Presence {
     seen: HashMap<i64, Seen>,
+    /// Devices whose Overseer is willing, with the key device each proved.
+    willing: HashMap<i64, String>,
 }
 
 impl Presence {
@@ -56,6 +60,27 @@ impl Presence {
     /// Forget a device that was signed out.
     pub fn forget(&mut self, row: i64) {
         self.seen.remove(&row);
+        self.willing.remove(&row);
+    }
+
+    /// Note whether the device in `row`, holding key device `key`, is
+    /// willing to lead.
+    pub fn set_willing(&mut self, row: i64, key: &str, willing: bool) {
+        if willing {
+            self.willing.insert(row, key.to_owned());
+        } else {
+            self.willing.remove(&row);
+        }
+    }
+
+    /// The devices that may lead now: connected and willing, each with its
+    /// key device.
+    pub fn eligible(&self) -> BTreeMap<i64, String> {
+        self.willing
+            .iter()
+            .filter(|(row, _)| self.seen.get(row).is_some_and(|s| !s.silent))
+            .map(|(row, key)| (*row, key.clone()))
+            .collect()
     }
 }
 
@@ -77,5 +102,21 @@ mod tests {
         assert!(p.touch(7, 9_000_000), "back again");
         p.forget(7);
         assert_eq!(p.newly_silent(99_000_000, SILENCE_MS), []);
+    }
+
+    #[test]
+    fn only_a_connected_willing_device_may_lead() {
+        let mut p = Presence::default();
+        p.touch(1, 0);
+        p.touch(2, 0);
+        p.set_willing(1, "k1", true);
+        p.set_willing(2, "k2", false);
+        assert_eq!(p.eligible(), BTreeMap::from([(1, "k1".to_owned())]));
+        p.newly_silent(SILENCE_MS + 1, SILENCE_MS);
+        assert!(p.eligible().is_empty(), "silent");
+        p.touch(1, SILENCE_MS + 2);
+        assert_eq!(p.eligible().len(), 1, "back, still willing");
+        p.forget(1);
+        assert!(p.eligible().is_empty(), "signed out");
     }
 }
