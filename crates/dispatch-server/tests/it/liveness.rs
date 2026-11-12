@@ -49,6 +49,7 @@ async fn a_core_that_vanishes_is_marked_silent() {
         .collect();
     assert_eq!(silent.len(), 1, "{facts:?}");
     assert_eq!(silent[0]["accountDevice"], gone_id.as_str());
+    assert!(silent[0]["team"].is_null(), "no key team founded here yet");
     assert!(
         facts
             .iter()

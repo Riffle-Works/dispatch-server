@@ -149,7 +149,7 @@ async fn two_people_share_a_board_through_the_server_that_cannot_read_it() {
         .to_owned();
     drop(bobs);
     let mut watcher = connect(&url, ada_token).await.unwrap();
-    wait_for_silent(&mut watcher, &bob_key).await;
+    wait_for_silent(&mut watcher, &bob_key, keys_team).await;
 
     // The log names methods and ids, never content, tokens or secrets.
     let log = std::fs::read_to_string(&server.log).unwrap();
@@ -179,8 +179,9 @@ async fn two_people_share_a_board_through_the_server_that_cannot_read_it() {
     assert!(!log.contains('{'), "no JSON in the log: {log}");
 }
 
-/// Wait until the line says the device holding `key` went silent.
-async fn wait_for_silent(watcher: &mut crate::core::Link, key: &str) {
+/// Wait until the line says the device holding `key` went silent, naming
+/// the key team the cores know the team by.
+async fn wait_for_silent(watcher: &mut crate::core::Link, key: &str, keys_team: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let line = watcher
@@ -189,6 +190,7 @@ async fn wait_for_silent(watcher: &mut crate::core::Link, key: &str) {
             .unwrap();
         let silent = line["entries"].as_array().unwrap().iter().any(|e| {
             e["command"]["kind"] == "device.silent"
+                && e["command"]["team"] == keys_team
                 && e["command"]["devices"]
                     .as_array()
                     .is_some_and(|d| d.iter().any(|k| k == key))

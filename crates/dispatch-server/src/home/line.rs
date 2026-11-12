@@ -39,7 +39,15 @@ pub enum Fact {
 }
 
 impl Fact {
-    fn to_value(&self) -> Value {
+    /// The fact as written to the line, naming the key team it is about
+    /// (the id cores know the team by), or none before one is founded.
+    fn to_value(&self, keys_team: Option<&str>) -> Value {
+        let mut value = self.body();
+        value["team"] = keys_team.map_or(Value::Null, Value::from);
+        value
+    }
+
+    fn body(&self) -> Value {
         match self {
             Fact::Connected { account, keys } => {
                 json!({ "kind": "device.connected", "accountDevice": account, "devices": keys })
@@ -80,10 +88,10 @@ impl Line {
     }
 
     /// Write a fact at `at_ms`; returns its number.
-    pub fn add(&self, fact: &Fact, at_ms: i64) -> Result<u64, RpcError> {
+    pub fn add(&self, fact: &Fact, keys_team: Option<&str>, at_ms: i64) -> Result<u64, RpcError> {
         let mut log = self.lock();
         let cid = format!("fact-{}", kernel::random_hex(8));
-        log.submit(&cid, "server", at_ms, &fact.to_value())?;
+        log.submit(&cid, "server", at_ms, &fact.to_value(keys_team))?;
         Ok(log.last())
     }
 
@@ -101,7 +109,9 @@ impl Line {
 impl Parts {
     /// Write a fact and tell connected devices it is there.
     pub fn fact(&self, fact: &Fact) -> Result<u64, RpcError> {
-        let n = self.line.add(fact, self.clock.now())?;
+        let n = self
+            .line
+            .add(fact, self.keys_team()?.as_deref(), self.clock.now())?;
         self.notify("line.added", &json!({ "n": n }));
         Ok(n)
     }

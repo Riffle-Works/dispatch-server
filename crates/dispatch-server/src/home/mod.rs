@@ -56,6 +56,17 @@ pub struct Parts {
 }
 
 impl Parts {
+    /// The key team this home hosts, read from its own database, or none
+    /// before a device founds one here.
+    pub fn keys_team(&self) -> Result<Option<String>, RpcError> {
+        let conn = rusqlite::Connection::open_with_flags(
+            self.dir.join("team.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| RpcError::internal(format!("open team.db: {e}")))?;
+        store::hosted_team(&conn)
+    }
+
     /// Tell every connected device of the team. Nobody listening is fine.
     pub fn notify(&self, method: &str, params: &serde_json::Value) {
         let text = kernel::rpc::notification(method, params).to_string();
