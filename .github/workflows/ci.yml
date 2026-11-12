@@ -24,13 +24,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The core's crates are path dependencies on a checkout next to this
       # one until they are published. dispatch-core is private: the
-      # DISPATCH_CORE_TOKEN secret is a fine-grained token that can only read
-      # its contents. checkout keeps it out of the clone, and the job moves the
-      # clone next to this repository.
+      # DISPATCH_CORE_KEY secret is a read-only deploy key on it. checkout
+      # keeps it out of the clone, and the job moves the clone next to this
+      # repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: wsoule/dispatch-core
-          token: ${{ secrets.DISPATCH_CORE_TOKEN }}
+          ssh-key: ${{ secrets.DISPATCH_CORE_KEY }}
           path: dispatch-core
           persist-credentials: false
       - run: mv dispatch-core ../dispatch-core

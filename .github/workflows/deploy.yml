@@ -1,0 +1,51 @@
+name: Deploy
+
+# Deploys team.dispatch.foo (Railway service dispatch-server, production)
+# after CI passes on main, or by hand. The image builds this repository with
+# dispatch-core's main next to it, as the Dockerfile expects.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: railway up (production)
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      # A Railway project token for the production environment only.
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_SERVICE: 52b93c6a-3835-4718-b59f-89dcd1a1b696
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          path: stage/dispatch-server
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wsoule/dispatch-core
+          ssh-key: ${{ secrets.DISPATCH_CORE_KEY }}
+          path: stage/dispatch-core
+          persist-credentials: false
+      # Railway builds from the upload's root and does not take VOLUME (the
+      # service mounts its volume at /data itself).
+      - name: Stage the build context
+        run: |
+          rm -rf stage/dispatch-server/.git stage/dispatch-core/.git
+          grep -v '^VOLUME' stage/dispatch-server/Dockerfile > stage/Dockerfile
+      - name: Deploy
+        working-directory: stage
+        run: npx --yes @railway/cli@5.64.2 up --ci --service "$RAILWAY_SERVICE" --environment production
