@@ -5,6 +5,7 @@
 //! Every secret handed out (a browser session, an invite, a device code or
 //! token) is stored only as its SHA-256.
 
+mod device_invites;
 mod devices;
 mod lead;
 mod self_service;
@@ -24,6 +25,7 @@ use sha2::{Digest, Sha256};
 
 use crate::clock::Clock;
 
+pub use device_invites::CodeInvite;
 pub use devices::{Claim, Device, DeviceCode};
 pub use teams::{Member, Role, Team};
 pub use users::{Identity, User, handle_of};
@@ -130,6 +132,7 @@ fn all_migrations() -> Vec<Migration> {
         .iter()
         .chain(crate::billing::MIGRATIONS)
         .chain(lead::MIGRATIONS)
+        .chain(device_invites::MIGRATIONS)
         .copied()
         .collect()
 }

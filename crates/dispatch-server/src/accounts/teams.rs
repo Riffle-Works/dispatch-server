@@ -49,7 +49,7 @@ pub struct Member {
     pub joined_ms: i64,
 }
 
-fn team_row(conn: &Connection, id: &str) -> Result<Option<Team>, RpcError> {
+pub(super) fn team_row(conn: &Connection, id: &str) -> Result<Option<Team>, RpcError> {
     Ok(conn
         .query_row(
             "SELECT id, name, created_ms FROM teams WHERE id = ?1",
@@ -259,6 +259,7 @@ impl Accounts {
                 "DELETE FROM devices WHERE team_id = ?1",
                 "DELETE FROM device_codes WHERE team_id = ?1",
                 "DELETE FROM billing WHERE team_id = ?1",
+                "DELETE FROM core_invites WHERE team_id = ?1",
                 "DELETE FROM teams WHERE id = ?1",
             ] {
                 conn.execute(sql, [team])?;

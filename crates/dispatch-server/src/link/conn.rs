@@ -240,8 +240,29 @@ impl Conn {
             .map_err(|_| RpcError::internal("the home's worker stopped"))?;
         match answer {
             Some(a) if a.get("error").is_some() => Err(RpcError::from_json(&a["error"])),
-            other => Ok(Answered::Home(other)),
+            other => {
+                self.file_invite(method, &params);
+                Ok(Answered::Home(other))
+            }
         }
+    }
+
+    /// Note which of this server's teams a core invite belongs to, so a
+    /// core joining with it can sign in to that team; forget it once taken.
+    /// Best effort: the invite itself is in the home either way.
+    fn file_invite(&self, method: &str, params: &Value) {
+        let Some(id) = params.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        let accounts = &self.app.accounts;
+        let _ = match method {
+            "team.putInvite" => params
+                .get("expiresMs")
+                .and_then(Value::as_i64)
+                .map(|expires| accounts.file_core_invite(id, &self.device.team, expires)),
+            "team.takeInvite" => Some(accounts.forget_core_invite(id)),
+            _ => None,
+        };
     }
     /// Bind the key device that signed this connection's challenge.
     fn prove(&mut self, params: Value) -> Result<Value, RpcError> {

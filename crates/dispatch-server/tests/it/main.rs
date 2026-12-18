@@ -3,6 +3,7 @@
 mod accounts;
 mod billing;
 mod core;
+mod device_easy;
 mod e2e;
 mod health;
 mod invites;

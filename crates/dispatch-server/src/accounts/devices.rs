@@ -49,7 +49,7 @@ pub enum Claim {
 }
 
 /// A code as people type it: upper case, the dash optional.
-fn normal(code: &str) -> String {
+pub(super) fn normal(code: &str) -> String {
     let letters: String = code
         .chars()
         .filter(char::is_ascii_alphabetic)

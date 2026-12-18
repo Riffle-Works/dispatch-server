@@ -112,6 +112,12 @@ async fn the_log_holds_no_payloads_tokens_or_secrets() {
     ada.get("/auth/github/callback?code=CODE-SECRET-1&state=STATE-SECRET-2")
         .await;
     ada.get("/device?code=USER-CODE-3").await;
+    reqwest::Client::new()
+        .post(format!("{url}/api/device/code"))
+        .json(&json!({ "client": "laptop", "invite": "INVITE-ID-5" }))
+        .send()
+        .await
+        .unwrap();
 
     let mut link = connect(&url, &token).await.unwrap();
     let member = Member::new();
@@ -154,6 +160,7 @@ async fn the_log_holds_no_payloads_tokens_or_secrets() {
         "STATE-SECRET-2",
         "USER-CODE-3",
         "PARAM-SECRET-4",
+        "INVITE-ID-5",
         &ct[..24],
         "Zephyr",
         "ds_session",

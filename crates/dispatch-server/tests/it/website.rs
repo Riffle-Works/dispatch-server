@@ -64,7 +64,11 @@ async fn a_new_person_goes_from_the_invite_link_to_a_linked_core() {
     }
     let device = cy.get("/device?code=BCDF-GHJK").await.body;
     assert!(device.contains("value=\"BCDF-GHJK\""), "{device}");
-    assert!(device.contains("<option value=\"") && device.contains(">Ships</option>"));
+    // One team: named, nothing to pick.
+    assert!(
+        device.contains("<b>Ships</b>") && !device.contains("<select"),
+        "{device}"
+    );
     let token = cy.approve_device(&ships.id, "cy-laptop").await;
     assert!(
         crate::core::connect(&server.running.url(), &token)
