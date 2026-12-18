@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension};
 use super::{Accounts, User, hash_of, new_id, new_secret};
 
 /// How long a membership invite works.
-const INVITE_MS: i64 = 7 * 86_400_000;
+pub(super) const INVITE_MS: i64 = 7 * 86_400_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Team {

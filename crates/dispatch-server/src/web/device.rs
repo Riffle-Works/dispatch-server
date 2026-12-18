@@ -124,7 +124,8 @@ async fn page(
                 Some(&user),
                 StatusCode::OK,
                 "Invite expired",
-                "This invite was used or has expired. Ask your teammate for a new one, \
+                "This invite was used, has expired, or was made by someone who can't add people \
+                 to the team. Ask a team admin for a new one, \
                  then join again from Dispatch.",
             );
         }
@@ -218,7 +219,7 @@ async fn decide(
     let outcome = match app.accounts.code_invite(code) {
         Err(e) => Err(e),
         Ok(CodeInvite::Gone) => Err(RpcError::not_found(
-            "this invite was used or has expired; ask for a new one",
+            "this invite was already used or has expired; ask for a new one",
         )),
         Ok(CodeInvite::Team(_)) => app
             .accounts

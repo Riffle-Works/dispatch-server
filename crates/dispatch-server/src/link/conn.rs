@@ -259,8 +259,10 @@ impl Conn {
             "team.putInvite" => params
                 .get("expiresMs")
                 .and_then(Value::as_i64)
-                .map(|expires| accounts.file_core_invite(id, &self.device.team, expires)),
-            "team.takeInvite" => Some(accounts.forget_core_invite(id)),
+                .map(|expires| {
+                    accounts.file_core_invite(id, &self.device.team, &self.device.user, expires)
+                }),
+            "team.takeInvite" => Some(accounts.forget_core_invite(id, &self.device.team)),
             _ => None,
         };
     }

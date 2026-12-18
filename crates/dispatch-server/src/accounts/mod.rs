@@ -5,6 +5,8 @@
 //! Every secret handed out (a browser session, an invite, a device code or
 //! token) is stored only as its SHA-256.
 
+#[cfg(test)]
+mod device_invite_tests;
 mod device_invites;
 mod devices;
 mod lead;
