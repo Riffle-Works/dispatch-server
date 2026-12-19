@@ -217,3 +217,73 @@ async fn a_device_removed_from_the_team_is_no_longer_named() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }
+
+#[tokio::test]
+async fn a_device_that_proves_its_key_is_said_connected_with_it() {
+    let server = Server::start().await;
+    let mut ships = server.team("ada", "Ships").await;
+    let mut a = host(&server, &ships).await;
+    let (mut b, bm) = second(&server, &mut ships, &mut a).await;
+    // Its first word came before the proof; the line names its key device
+    // once it is proved, so teammates see it connected.
+    let facts = b.call("line.hello", json!({ "after": 0 })).await.unwrap();
+    let connected: Vec<&Value> = facts["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["command"])
+        .filter(|c| c["kind"] == "device.connected")
+        .collect();
+    assert!(
+        connected
+            .iter()
+            .any(|c| c["devices"].as_array().unwrap().contains(&json!(bm.id()))),
+        "{connected:?}"
+    );
+    // And the line says again who was already connected, after its proof,
+    // so a device that joined late sees them.
+    let last = connected.last().unwrap();
+    assert!(
+        last["devices"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(a.member.id())),
+        "{connected:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_device_that_leaves_is_signed_out_and_named_for_its_teammates() {
+    let server = Server::start().await;
+    let mut ships = server.team("ada", "Ships").await;
+    let mut a = host(&server, &ships).await;
+    let (mut b, bm) = second(&server, &mut ships, &mut a).await;
+    let left = b.call("device.leave", json!({})).await.unwrap();
+    assert_eq!(left["left"], true);
+    assert!(b.closed().await, "the leaving connection is closed");
+    assert_eq!(
+        server
+            .running
+            .app
+            .accounts
+            .devices_of(&ships.id)
+            .unwrap()
+            .len(),
+        1,
+        "only Ada's device is still signed in"
+    );
+    let facts = a
+        .link
+        .call("line.hello", json!({ "after": 0 }))
+        .await
+        .unwrap();
+    let revoked: Vec<&Value> = facts["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["command"])
+        .filter(|c| c["kind"] == "device.revoked")
+        .collect();
+    assert_eq!(revoked.len(), 1, "{revoked:?}");
+    assert_eq!(revoked[0]["devices"], json!([bm.id()]));
+}

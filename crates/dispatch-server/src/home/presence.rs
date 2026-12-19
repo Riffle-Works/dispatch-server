@@ -57,6 +57,15 @@ impl Presence {
         out
     }
 
+    /// The devices heard from and not silent.
+    pub fn connected(&self) -> Vec<i64> {
+        self.seen
+            .iter()
+            .filter(|(_, s)| !s.silent)
+            .map(|(row, _)| *row)
+            .collect()
+    }
+
     /// Forget a device that was signed out.
     pub fn forget(&mut self, row: i64) {
         self.seen.remove(&row);

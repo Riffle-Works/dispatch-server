@@ -216,6 +216,7 @@ impl Conn {
             }
             "link.prove" => return self.prove(params).map(Answered::Here),
             "presence.willing" => return self.willing(params).map(Answered::Here),
+            "device.leave" => return self.leave().map(Answered::Here),
             "core.status" => return Ok(Answered::Here(self.status())),
             "machine.whoami" => return Ok(Answered::Here(json!({ "id": self.app.server_id }))),
             "server.standing" => {
@@ -275,7 +276,54 @@ impl Conn {
         self.home
             .bind_proven(self.device.row, &proof.device, &message, &proof.sig)?;
         self.proved = Some(proof.device.clone());
+        // The line said this device connected on its first word, before it
+        // proved a key device; say it again now that the keys are known, so
+        // teammates see it.
+        let keys = self.home.keys_devices(self.device.row).unwrap_or_default();
+        let _ = self.home.parts.fact(&Fact::Connected {
+            account: self.device.id.clone(),
+            keys,
+        });
+        self.say_who_else_is_connected();
         Ok(json!({ "bound": proof.device }))
+    }
+
+    /// A device that just proved its key may have joined after the others
+    /// connected, and the line only says who connected as it happens: say
+    /// each other connected device again, so it sees them too.
+    fn say_who_else_is_connected(&self) {
+        let rows = self
+            .home
+            .parts
+            .presence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .connected();
+        let Ok(devices) = self.app.accounts.devices_of(&self.device.team) else {
+            return;
+        };
+        for d in devices
+            .iter()
+            .filter(|d| d.row != self.device.row && rows.contains(&d.row))
+        {
+            let keys = self.home.keys_devices(d.row).unwrap_or_default();
+            if keys.is_empty() {
+                continue;
+            }
+            let _ = self.home.parts.fact(&Fact::Connected {
+                account: d.id.clone(),
+                keys,
+            });
+        }
+    }
+
+    /// This device leaves its team: it is signed out as its person would
+    /// sign it out on the website, and the line names its key devices
+    /// (`device.revoked`) so the teammates start a new epoch without it.
+    fn leave(&mut self) -> Result<Value, RpcError> {
+        self.app
+            .revoke_device(&self.device.team, &self.device.id, &self.device.user)?;
+        Ok(json!({ "left": true }))
     }
 
     /// Note whether this core's Overseer is willing to lead its key team,
@@ -314,6 +362,7 @@ impl Conn {
                 | "link.challenge"
                 | "link.prove"
                 | "presence.willing"
+                | "device.leave"
         ) || self.home.kernel.table().get(method).is_some()
     }
 
