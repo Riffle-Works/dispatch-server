@@ -10,8 +10,9 @@ async fn signing_in_two_ways_lands_on_one_account() {
     let signed = ada.sign_in("github", "17", "ada").await;
     assert_eq!(signed.location.as_deref(), Some("/"));
     assert!(ada.get("/").await.body.contains("Signed in as <b>@ada</b>"));
-    // Linking Linear while signed in.
-    ada.sign_in("linear", "uuid-1", "Ada Lovelace").await;
+    // Linking Linear while signed in: "Also sign in with" on her page.
+    assert!(ada.get("/").await.body.contains("/auth/linear?link=1"));
+    ada.link_sign_in("linear", "uuid-1", "Ada Lovelace").await;
     assert!(ada.get("/").await.body.contains("github, linear"));
     ada.post("/auth/logout", &[]).await;
     assert!(ada.get("/").await.body.contains("Sign in with"));
@@ -27,6 +28,26 @@ async fn signing_in_two_ways_lands_on_one_account() {
     let forged = eve.get("/auth/github/callback?state=x&code=1:eve").await;
     assert_eq!(forged.status, 400);
     assert!(server.data.path().join("accounts.db").exists());
+}
+
+#[tokio::test]
+async fn a_second_person_signing_in_on_the_same_browser_gets_their_own_account() {
+    let server = Server::start().await;
+    let mut shared = server.browser();
+    shared.sign_in("github", "1", "ada").await;
+    // Bob signs in on the browser Ada left signed in.
+    shared.sign_in("linear", "uuid-bob", "bob").await;
+    let home = shared.get("/").await.body;
+    assert!(home.contains("Signed in as <b>@bob</b>"), "{home}");
+    // Ada's account never took Bob's sign-in: she still signs in alone.
+    let mut ada = server.browser();
+    ada.sign_in("github", "1", "ada").await;
+    let home = ada.get("/").await.body;
+    assert!(home.contains("Signed in as <b>@ada</b>"), "{home}");
+    assert!(!home.contains("github, linear"), "{home}");
+    // And signing in again as the one signed in changes nothing.
+    ada.sign_in("github", "1", "ada").await;
+    assert!(ada.get("/").await.body.contains("Signed in as <b>@ada</b>"));
 }
 
 #[tokio::test]

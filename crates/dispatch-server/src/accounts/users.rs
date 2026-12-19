@@ -154,6 +154,11 @@ impl Accounts {
         })
     }
 
+    /// The account that signs in with `identity`, if any.
+    pub fn holder_of(&self, identity: &Identity) -> Result<Option<String>, RpcError> {
+        self.tx(|conn| holder(conn, identity))
+    }
+
     /// The providers an account signs in with, in name order.
     pub fn providers_of(&self, user: &str) -> Result<Vec<String>, RpcError> {
         self.tx(|conn| {

@@ -144,9 +144,38 @@ impl Browser {
         self.send(req).await
     }
 
-    /// Sign in (or link, when signed in) through a fake provider.
+    /// Sign in through a fake provider (switching accounts when someone
+    /// else is signed in).
     pub async fn sign_in(&mut self, provider: &str, subject: &str, login: &str) -> Page {
-        let start = self.get(&format!("/auth/{provider}?next=/")).await;
+        self.sign_in_from(
+            &format!("/auth/{provider}?next=/"),
+            provider,
+            subject,
+            login,
+        )
+        .await
+    }
+
+    /// "Also sign in with": add a fake provider's identity to the account
+    /// signed in.
+    pub async fn link_sign_in(&mut self, provider: &str, subject: &str, login: &str) -> Page {
+        self.sign_in_from(
+            &format!("/auth/{provider}?link=1"),
+            provider,
+            subject,
+            login,
+        )
+        .await
+    }
+
+    async fn sign_in_from(
+        &mut self,
+        path: &str,
+        provider: &str,
+        subject: &str,
+        login: &str,
+    ) -> Page {
+        let start = self.get(path).await;
         let to = start.location.unwrap();
         let state = to.split("state=").nth(1).unwrap().to_owned();
         let back = format!("/auth/{provider}/callback?state={state}&code={subject}:{login}");

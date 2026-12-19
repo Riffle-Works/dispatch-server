@@ -3,8 +3,10 @@
 //! The flow: `/auth/<provider>` sets a short-lived cookie holding a random
 //! state, a PKCE verifier and where to go next, and sends the browser to the
 //! provider. The callback checks the state, asks the provider who it is, and
-//! either signs in or (when someone is already signed in) links that identity
-//! to their account.
+//! signs in. Only "Also sign in with" (`?link=1`) links the identity to the
+//! account already signed in; any other sign-in while someone is signed in
+//! switches to whoever just signed in, so a second person on the same browser
+//! never lands in (or adds their sign-in to) the first one's account.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -54,7 +56,12 @@ async fn start(
     let verifier = new_secret();
     let next = local_next(q.get("next"));
     let url = provider.authorize_url(&state, &challenge_of(&verifier), &redirect_uri(&app, &name));
-    let flow = format!("{name}.{state}.{verifier}.{}", crate::auth::encode(&next));
+    let tag = if linking(&q) {
+        format!("{name}+link")
+    } else {
+        name.clone()
+    };
+    let flow = format!("{tag}.{state}.{verifier}.{}", crate::auth::encode(&next));
     let mut res = Redirect::to(&url).into_response();
     res.headers_mut().append(
         header::SET_COOKIE,
@@ -63,13 +70,35 @@ async fn start(
     res
 }
 
+/// Whether a sign-in asks to add this way of signing in to the account
+/// already signed in (`?link=1`, from "Also sign in with").
+fn linking(q: &HashMap<String, String>) -> bool {
+    q.get("link").is_some_and(|v| v == "1")
+}
+
+/// A started sign-in, read back from its cookie.
+struct Flow {
+    state: String,
+    verifier: String,
+    next: String,
+    link: bool,
+}
+
 /// The flow cookie's parts, when it is for `provider`.
-fn flow(headers: &HeaderMap, provider: &str) -> Option<(String, String, String)> {
+fn flow(headers: &HeaderMap, provider: &str) -> Option<Flow> {
     let value = cookie(headers, FLOW_COOKIE)?;
     let mut parts = value.splitn(4, '.');
-    let (name, state, verifier, next) =
-        (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    (name == provider).then(|| (state.to_owned(), verifier.to_owned(), percent_decode(next)))
+    let (tag, state, verifier, next) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let (name, link) = match tag.strip_suffix("+link") {
+        Some(name) => (name, true),
+        None => (tag, false),
+    };
+    (name == provider).then(|| Flow {
+        state: state.to_owned(),
+        verifier: verifier.to_owned(),
+        next: percent_decode(next),
+        link,
+    })
 }
 
 fn percent_decode(text: &str) -> String {
@@ -100,7 +129,13 @@ async fn callback(
     let Some(provider) = app.providers.get(&name).cloned() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some((state, verifier, next)) = flow(&headers, &name) else {
+    let Some(Flow {
+        state,
+        verifier,
+        next,
+        link,
+    }) = flow(&headers, &name)
+    else {
         return pages::message(
             None,
             StatusCode::BAD_REQUEST,
@@ -135,19 +170,29 @@ async fn callback(
             "The provider did not say who signed in. Try again.",
         );
     };
-    let mut res = finish(&app, &headers, &identity, &next);
+    let mut res = finish(&app, &headers, &identity, &next, link);
     res.headers_mut()
         .append(header::SET_COOKIE, set_cookie(&app, FLOW_COOKIE, "", 0));
     res
 }
 
-/// Sign in, or link the identity when someone is already signed in.
-fn finish(app: &App, headers: &HeaderMap, identity: &Identity, next: &str) -> Response {
+/// Sign in, or with `link` add the identity to the account signed in. A
+/// sign-in without `link` while someone else is signed in ends their
+/// session here first.
+fn finish(app: &App, headers: &HeaderMap, identity: &Identity, next: &str, link: bool) -> Response {
     if let Some(user) = signed_in(app, headers) {
-        return match app.accounts.link(&user.id, identity) {
-            Ok(()) => Redirect::to(next).into_response(),
-            Err(e) => pages::error(Some(&user), &e),
-        };
+        if link {
+            return match app.accounts.link(&user.id, identity) {
+                Ok(()) => Redirect::to(next).into_response(),
+                Err(e) => pages::error(Some(&user), &e),
+            };
+        }
+        if app.accounts.holder_of(identity).ok().flatten().as_deref() == Some(user.id.as_str()) {
+            return Redirect::to(next).into_response();
+        }
+        if let Some(value) = cookie(headers, SESSION_COOKIE) {
+            let _ = app.accounts.end_web_session(&value);
+        }
     }
     let result = app
         .accounts
@@ -183,7 +228,13 @@ async fn dev(
         login: login.to_owned(),
         name: None,
     };
-    finish(&app, &headers, &identity, &local_next(q.get("next")))
+    finish(
+        &app,
+        &headers,
+        &identity,
+        &local_next(q.get("next")),
+        linking(&q),
+    )
 }
 
 async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
@@ -279,7 +330,7 @@ fn home_body(app: &App, user: &User) -> Result<String, kernel::rpc::RpcError> {
     {
         let _ = write!(
             body,
-            "<p><a href=\"/auth/{}\">Also sign in with {}</a></p>",
+            "<p><a href=\"/auth/{}?link=1\">Also sign in with {}</a></p>",
             p.name(),
             esc(p.label())
         );
