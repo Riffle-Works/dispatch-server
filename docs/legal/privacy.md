@@ -5,14 +5,17 @@
 > in force. Every "Decide:" note marks a business or legal choice that is still
 > open; `docs/legal/README.md` lists them all.
 
-- **Who we are:** [LEGAL ENTITY NAME], [ADDRESS] ("we", "us").
+- **Who we are:** Riffle Works LLC, a Michigan limited liability company,
+  [ADDRESS] ("we", "us").
 - **Effective date:** [EFFECTIVE DATE]
 - **Contact:** [CONTACT EMAIL]
 
-> Decide: the legal entity name, its address, the contact email and the
-> effective date.
+> Decide: the address, the contact email and the effective date.
 
-This policy covers the hosted Dispatch team server at app.dispatch.foo (the
+Dispatch and team.dispatch.foo are operated by Riffle Works LLC, a Michigan
+limited liability company. "We", "us" and "our" mean Riffle Works LLC.
+
+This policy covers the hosted Dispatch team server at team.dispatch.foo (the
 "service"). It does not cover a Dispatch server a team runs itself; whoever runs
 that server is responsible for it. It does not cover the Dispatch desktop app or
 the `dispatch-core` program on your machines, which do not send anything to us

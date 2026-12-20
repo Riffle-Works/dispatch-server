@@ -5,7 +5,8 @@ service (`terms.md`), written 2026-11-12 from this repository's code and docs
 and from `dispatch-core`'s spec and key design. **Neither is in force.** Both
 need Wyat's decisions below and a lawyer's review before they are published.
 
-Placeholders in square brackets (`[LEGAL ENTITY NAME]`, `[ADDRESS]`,
+The operator is Riffle Works LLC, a Michigan limited liability company
+(formed 2026-12-20). Placeholders in square brackets (`[ADDRESS]`,
 `[CONTACT EMAIL]`, `[EFFECTIVE DATE]`, `[GOVERNING LAW]`, and so on) are left
 for those decisions.
 
@@ -13,7 +14,8 @@ for those decisions.
 
 ### Both documents
 
-1. The legal entity name, address, contact email and effective date.
+1. The address, contact email and effective date (the entity is decided:
+   Riffle Works LLC).
 2. Minimum age (commonly 13, or 16 in parts of the EU), and whether the service
    is for business use only.
 3. How we notify users of changes, and how much notice. We keep no email

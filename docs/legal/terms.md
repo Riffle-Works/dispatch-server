@@ -5,15 +5,18 @@
 > in force. Every "Decide:" note marks a business or legal choice that is still
 > open; `docs/legal/README.md` lists them all.
 
-- **Provider:** [LEGAL ENTITY NAME], [ADDRESS] ("we", "us").
+- **Provider:** Riffle Works LLC, a Michigan limited liability company,
+  [ADDRESS] ("we", "us").
 - **Effective date:** [EFFECTIVE DATE]
 - **Contact:** [CONTACT EMAIL]
 
-> Decide: the legal entity name, its address, the contact email and the
-> effective date.
+> Decide: the address, the contact email and the effective date.
+
+Dispatch and team.dispatch.foo are operated by Riffle Works LLC, a Michigan
+limited liability company. "We", "us" and "our" mean Riffle Works LLC.
 
 These terms are an agreement between you and us for the hosted Dispatch team
-server at app.dispatch.foo (the "service"). If you use the service for an
+server at team.dispatch.foo (the "service"). If you use the service for an
 organization, you accept them for that organization and confirm you may do so.
 Our privacy policy (`privacy.md`) says what we collect and what we cannot see.
 
