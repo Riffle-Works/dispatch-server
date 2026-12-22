@@ -86,6 +86,38 @@ async fn a_change_or_snapshot_not_signed_by_a_member_is_refused() {
 }
 
 #[tokio::test]
+async fn a_projects_description_is_kept_only_from_a_member() {
+    let server = Server::start().await;
+    let ships = server.team("ada", "Ships").await;
+    let mut a = host(&server, &ships).await;
+    let about = |by: &Member, outer: &str| {
+        let header = Header {
+            team: a.team.clone(),
+            project: a.project.clone(),
+            device: by.id(),
+            epoch: 0,
+            outer: outer.into(),
+        };
+        seal(&a.key, header, b"{}", &by.keys).unwrap()
+    };
+    let (own, forged) = (about(&a.member, "about"), about(&Member::new(), "about"));
+    let elsewhere = about(&a.member, "snapshot-0");
+    let put = |sealed| json!({ "project": a.project, "sealed": sealed });
+    let (own, forged, elsewhere) = (put(own), put(forged), put(elsewhere));
+
+    let err = a.link.call("sealed.putAbout", forged).await.unwrap_err();
+    assert_eq!(kind(&err), "forbidden", "{err}");
+    a.link.call("sealed.putAbout", elsewhere).await.unwrap_err();
+    let team = json!({ "team": a.team });
+    let before = a.link.call("sealed.list", team.clone()).await.unwrap();
+    assert_eq!(before["entries"][0]["about"], Value::Null, "{before}");
+    a.link.call("sealed.putAbout", own.clone()).await.unwrap();
+    let after = a.link.call("sealed.list", team).await.unwrap();
+    assert_eq!(after["entries"][0]["project"], a.project.as_str());
+    assert_eq!(after["entries"][0]["about"], own["sealed"], "{after}");
+}
+
+#[tokio::test]
 async fn a_key_device_is_bound_only_to_the_account_device_that_proves_it() {
     let server = Server::start().await;
     let mut ships = server.team("ada", "Ships").await;

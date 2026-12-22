@@ -22,6 +22,7 @@ const TABLES: &[&str] = &[
     "hosted_invites",
     "hosted_projects",
     "hosted_snapshots",
+    "hosted_about",
     "run_logs",
 ];
 

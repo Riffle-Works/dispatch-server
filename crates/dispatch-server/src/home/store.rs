@@ -37,6 +37,12 @@ pub const MIGRATIONS: &[Migration] = &[
                                      at_ms INTEGER NOT NULL, PRIMARY KEY (run, n));
               CREATE INDEX run_logs_age ON run_logs (at_ms);",
     },
+    // What each sealed project is (its name and repo), sealed like the rest.
+    Migration {
+        id: "team/0005-hosted-about",
+        sql: "CREATE TABLE hosted_about (project TEXT PRIMARY KEY, sealed TEXT NOT NULL,
+                                         at_ms INTEGER NOT NULL);",
+    },
 ];
 
 /// The rules of a log the home cannot read: it keeps order and nothing else.

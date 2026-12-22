@@ -24,6 +24,7 @@ const CONTENT_WRITES: &[&str] = &[
     "sealed.create",
     "sealed.submit",
     "sealed.putSnapshot",
+    "sealed.putAbout",
     "runlog.append",
     "team.putInvite",
 ];

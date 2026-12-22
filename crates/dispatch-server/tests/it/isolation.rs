@@ -54,6 +54,11 @@ async fn no_request_however_built_returns_another_teams_rows() {
         ("team.takeInvite", json!({ "id": "inv-a" })),
         ("team.host", json!({ "founding": a.member.found(&a.team) })),
         ("sealed.create", json!({ "team": a.team })),
+        ("sealed.list", json!({ "team": a.team })),
+        (
+            "sealed.putAbout",
+            json!({ "project": a.project, "sealed": sealed_a }),
+        ),
         ("sealed.hello", json!({ "project": a.project, "after": 0 })),
         (
             "sealed.submit",

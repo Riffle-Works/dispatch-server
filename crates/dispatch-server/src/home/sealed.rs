@@ -40,6 +40,19 @@ struct SnapshotParams {
     sealed: Value,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct AboutParams {
+    project: String,
+    sealed: Value,
+}
+
+/// The outer id a project's sealed description is under, as cores seal it.
+const ABOUT: &str = "about";
+
+/// The largest description kept: a name and a repo's address fit well within.
+const ABOUT_MAX: usize = 16 * 1024;
+
 /// Entries one `sealed.hello` hands out at most.
 const PAGE: u32 = 2000;
 
@@ -157,6 +170,61 @@ fn put_snapshot(ctx: &Ctx<'_>, parts: &Parts, p: &SnapshotParams) -> Result<Repl
     })
 }
 
+/// The team's sealed projects, oldest first, each with its sealed
+/// description and when it was stored (none until a member leaves one).
+fn list(ctx: &Ctx<'_>, p: &TeamParams) -> Result<Reply, RpcError> {
+    ctx.kernel.read(|conn| {
+        hosted(conn, &p.team)?;
+        let mut stmt = conn.prepare(
+            "SELECT p.id, p.created_ms, a.sealed, a.at_ms FROM hosted_projects p
+             LEFT JOIN hosted_about a ON a.project = p.id
+             WHERE p.team = ?1 ORDER BY p.created_ms, p.id",
+        )?;
+        let rows = stmt.query_map([&p.team], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<i64>>(3)?,
+            ))
+        })?;
+        let mut entries = Vec::new();
+        for row in rows {
+            let (project, created_ms, sealed, at_ms) = row?;
+            let about = sealed.as_deref().map(parse::<Value>).transpose()?;
+            entries.push(json!({ "project": project, "createdMs": created_ms,
+                                 "about": about, "aboutMs": at_ms }));
+        }
+        Ok(Reply::entries(entries))
+    })
+}
+
+/// Keep what a project is, sealed and signed by a member like any change.
+fn put_about(ctx: &Ctx<'_>, parts: &Parts, p: &AboutParams) -> Result<Reply, RpcError> {
+    let sealed = sealed_of(&p.sealed)?;
+    let text = to_json(&p.sealed)?;
+    if text.len() > ABOUT_MAX {
+        return Err(RpcError::invalid_params("the description is too long"));
+    }
+    ctx.kernel.write(|w| {
+        let team = project_team(w.conn(), &p.project)?;
+        if team != sealed.header.team
+            || sealed.header.project != p.project
+            || sealed.header.outer != ABOUT
+        {
+            return Err(RpcError::invalid_params(
+                "this describes another team or project",
+            ));
+        }
+        member_signed(w.conn(), &team, &sealed)?;
+        w.conn().execute(
+            "INSERT OR REPLACE INTO hosted_about (project, sealed, at_ms) VALUES (?1, ?2, ?3)",
+            (&p.project, text, parts.clock.now()),
+        )?;
+        Ok(Reply::n(1))
+    })
+}
+
 /// Register the sealed projects' methods. A snapshot, too, must be signed by
 /// a member, and cannot claim a position the log has not reached.
 pub fn register(table: &mut MethodTable, parts: &Arc<Parts>) {
@@ -166,6 +234,23 @@ pub fn register(table: &mut MethodTable, parts: &Arc<Parts>) {
             "sealed.create",
             "Make a sealed project for a hosted team.",
             move |ctx, params: TeamParams| create(ctx, &p, &params),
+        )
+        .access(Access::Session),
+    );
+    table.add(
+        method(
+            "sealed.list",
+            "A hosted team's sealed projects, each with what it is, sealed.",
+            |ctx, params: TeamParams| list(ctx, &params),
+        )
+        .access(Access::Session),
+    );
+    let p = parts.clone();
+    table.add(
+        method(
+            "sealed.putAbout",
+            "Keep what a sealed project is (its name and repo), sealed.",
+            move |ctx, params: AboutParams| put_about(ctx, &p, &params),
         )
         .access(Access::Session),
     );
