@@ -85,7 +85,9 @@ async fn rates_and_sizes_are_limited() {
     assert!(statuses.contains(&429), "{statuses:?}");
 
     // A body past a megabyte is refused before any handler reads it.
-    let big = "x".repeat(2 << 20);
+    // Only just past it: with more unread, the refusal can reset the socket
+    // while the client still writes, and there is no 413 to read.
+    let big = "x".repeat(1 << 20);
     let res = http
         .post(server.url("/teams"))
         .form(&[("name", big.as_str())])
