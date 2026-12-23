@@ -6,7 +6,7 @@ members = ["crates/dispatch-server"]
 version = "0.1.0"
 edition = "2024"
 license = "Elastic-2.0"
-repository = "https://github.com/wsoule/dispatch-server"
+repository = "https://github.com/Riffle-Works/dispatch-server"
 publish = false
 rust-version = "1.99"
 
