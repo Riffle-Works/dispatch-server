@@ -42,7 +42,7 @@ async fn a_team_past_its_paid_seats_is_told_and_nothing_is_deleted() {
     let mut ships = server.team("ada", "Ships").await;
     let mut a = host(&server, &ships).await;
     let page = ships.admin.get(&format!("/teams/{}", ships.id)).await.body;
-    assert!(page.contains("1 members, 1 paid seats"), "{page}");
+    assert!(page.contains("1 of 1 free seats used"), "{page}");
 
     // Bob joins: two members, one seat. The team is told; writes go on.
     let join = ships.admin.invite(&ships.id).await;
@@ -124,7 +124,8 @@ async fn a_team_past_its_paid_seats_is_told_and_nothing_is_deleted() {
         .await
         .unwrap();
 
-    // Seats follow members: Bob leaves, the subscription drops to one.
+    // Seats follow members: Bob leaves, the team is back within its one free
+    // seat, and the subscription drops to none.
     let bob_id = server.running.app.accounts.members(&ships.id).unwrap()[1]
         .user
         .id
@@ -139,7 +140,68 @@ async fn a_team_past_its_paid_seats_is_told_and_nothing_is_deleted() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    assert_eq!(*fake.seats.lock().unwrap(), [("sub_1".to_owned(), 1)]);
+    assert_eq!(*fake.seats.lock().unwrap(), [("sub_1".to_owned(), 0)]);
+}
+
+#[tokio::test]
+async fn a_team_within_the_free_size_is_not_offered_or_sent_to_checkout() {
+    let fake = Arc::new(FakeBilling::default());
+    let server = Server::start_billed(|c| c.free_seats = 1, Clock::at(START), Some(fake)).await;
+    let mut ships = server.team("ada", "Ships").await;
+    let team = format!("/teams/{}", ships.id);
+    let checkout = format!("{team}/billing/checkout");
+
+    let page = ships.admin.get(&team).await.body;
+    assert!(page.contains("1 of 1 free seats used"), "{page}");
+    assert!(!page.contains("Pay per seat"), "{page}");
+    let refused = ships.admin.post(&checkout, &[]).await;
+    assert_eq!(refused.status, 409);
+    assert_eq!(refused.location, None);
+
+    // Bob makes it two: now it is asked to pay, for both, under the terms.
+    let join = ships.admin.invite(&ships.id).await;
+    let mut bob = server.browser();
+    bob.sign_in("github", "bob", "bob").await;
+    bob.post(&join, &[]).await;
+    let page = ships.admin.get(&team).await.body;
+    assert!(page.contains("Pay per seat"), "{page}");
+    assert!(
+        page.contains("By subscribing you accept the <a href=\"/terms\">terms of service</a>"),
+        "{page}"
+    );
+    let sent = ships.admin.post(&checkout, &[]).await;
+    assert!(sent.location.unwrap().ends_with("seats=2"));
+}
+
+#[tokio::test]
+async fn a_team_that_shrinks_to_the_free_size_and_grows_again_keeps_its_subscription() {
+    let clock = Clock::at(START);
+    let fake = Arc::new(FakeBilling::default());
+    let server =
+        Server::start_billed(|c| c.free_seats = 1, clock.clone(), Some(fake.clone())).await;
+    let mut ships = server.team("ada", "Ships").await;
+    // Stripe says the team stands at no seats, its subscription still live.
+    let none = json!({ "type": "customer.subscription.updated", "data": { "object": {
+        "id": "sub_1", "status": "active", "metadata": { "team": ships.id },
+        "items": { "data": [{ "id": "si_1", "quantity": 0 }] } } } });
+    assert_eq!(webhook(&server, clock.now(), &none).await, 200);
+    let page = ships.admin.get(&format!("/teams/{}", ships.id)).await.body;
+    assert!(page.contains("1 of 1 free seats used"), "{page}");
+    assert!(!page.contains("past what it pays for"), "{page}");
+
+    // Bob joins: the same subscription is charged for both members.
+    let join = ships.admin.invite(&ships.id).await;
+    let mut bob = server.browser();
+    bob.sign_in("github", "bob", "bob").await;
+    bob.post(&join, &[]).await;
+    for _ in 0..50 {
+        if !fake.seats.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(*fake.seats.lock().unwrap(), [("sub_1".to_owned(), 2)]);
+    assert!(fake.canceled.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

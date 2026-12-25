@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::accounts::Accounts;
 use crate::auth::Providers;
 use crate::billing::record::Change;
-use crate::billing::{Billing, Standing};
+use crate::billing::{Billing, Standing, billed_seats};
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::home::{Fact, Homes, Notice};
@@ -163,6 +163,8 @@ impl App {
     }
 
     /// Set the subscription's seats to the member count, when there is one.
+    /// A team back within the free size is set to none: it keeps its
+    /// subscription, pays nothing, and is charged again if it grows.
     pub async fn sync_seats(&self, team: &str) -> Result<(), String> {
         let Some(billing) = &self.billing else {
             return Ok(());
@@ -172,7 +174,8 @@ impl App {
             return Ok(());
         };
         let members = self.accounts.members(team).map_err(|e| e.message)?.len();
-        let seats = u32::try_from(members).unwrap_or(u32::MAX);
+        let members = u32::try_from(members).unwrap_or(u32::MAX);
+        let seats = billed_seats(members, self.config.free_seats);
         if seats == record.paid_seats {
             return Ok(());
         }
