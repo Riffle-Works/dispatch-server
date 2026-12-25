@@ -148,6 +148,13 @@ them can be revisited.
 - **Seats are the subscription's quantity** (plus `DISPATCH_FREE_SEATS`,
   default 0); members are what a team uses. The quantity follows the member
   count as people join and leave, prorated.
+- **A team within the free size pays for no seats.** It is not offered
+  Checkout. A subscribed team that shrinks to it has its quantity set to 0
+  instead of being cancelled, so it keeps its subscription and price and is
+  charged for every member again if it grows. Stripe's docs do not say what
+  a quantity of 0 does; check it in a Stripe sandbox before relying on it.
+- **The terms are linked where people pay:** beside the button on the team's
+  page, and above Stripe's pay button (`custom_text[submit][message]`).
 - **Told, then paused, never deleted.** Past its seats or after a failed
   payment a team is told on its page and through `server.standing`; after 14
   days its cores can still read, export and change the device list, but

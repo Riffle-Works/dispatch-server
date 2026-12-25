@@ -20,7 +20,13 @@ pub struct FakeBilling {
 pub const SECRET: &str = "whsec_test";
 
 impl Billing for FakeBilling {
-    fn checkout<'a>(&'a self, team: &'a str, seats: u32, _: &'a str) -> Pending<'a, String> {
+    fn checkout<'a>(
+        &'a self,
+        team: &'a str,
+        seats: u32,
+        _: &'a str,
+        _: &'a str,
+    ) -> Pending<'a, String> {
         Box::pin(async move { Ok(format!("https://checkout.invalid/{team}?seats={seats}")) })
     }
 

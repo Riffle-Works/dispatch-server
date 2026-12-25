@@ -15,7 +15,7 @@ use super::pages::{self, button, esc};
 use super::{cross_site, signed_in, to_sign_in};
 use crate::accounts::{Role, Team};
 use crate::app::App;
-use crate::billing::{Standing, webhook};
+use crate::billing::{Standing, billed_seats, webhook};
 use crate::log::{Field, line};
 
 pub fn routes() -> Router<Arc<App>> {
@@ -64,7 +64,12 @@ fn date(ms: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// The billing part of a team's page, for its admins.
+/// The line on a team's page that says what paying accepts.
+const ACCEPT: &str = "<p>By subscribing you accept the <a href=\"/terms\">terms of \
+service</a>.</p>";
+
+/// The billing part of a team's page, for its admins. A team within the free
+/// size is told it is free and is not offered a way to pay.
 pub fn section(app: &App, team: &Team) -> String {
     let mut out = String::from("<h2>Billing</h2>");
     if app.billing.is_none() {
@@ -72,19 +77,27 @@ pub fn section(app: &App, team: &Team) -> String {
         return out;
     }
     let path = format!("/teams/{}/billing", team.id);
+    let free = app.config.free_seats;
+    let mut owes_nothing = false;
     if let Ok(
         Standing::Ok { members, seats }
         | Standing::Notice { members, seats, .. }
         | Standing::Paused { members, seats, .. },
     ) = app.standing(&team.id)
     {
-        let _ = write!(out, "<p>{members} members, {seats} paid seats.</p>");
+        owes_nothing = billed_seats(members, free) == 0;
+        let _ = if owes_nothing {
+            write!(out, "<p>{members} of {free} free seats used.</p>")
+        } else {
+            write!(out, "<p>{members} members, {seats} paid seats.</p>")
+        };
     }
     let record = app.accounts.billing(&team.id).unwrap_or_default();
     if record.customer.is_some() {
         out.push_str(&button(&format!("{path}/portal"), "Manage payment", &[]));
     }
-    if record.subscription.is_none() || record.status == "canceled" {
+    if !owes_nothing && (record.subscription.is_none() || record.status == "canceled") {
+        out.push_str(ACCEPT);
         out.push_str(&button(&format!("{path}/checkout"), "Pay per seat", &[]));
     }
     out
@@ -120,12 +133,20 @@ async fn checkout(
     let Some(billing) = &app.billing else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let seats = app.accounts.members(&team.id).map_or(1, |m| m.len());
+    let members = app.accounts.members(&team.id).map_or(1, |m| m.len());
+    let members = u32::try_from(members).unwrap_or(u32::MAX);
+    let seats = billed_seats(members, app.config.free_seats);
+    if seats == 0 {
+        return pages::message(
+            None,
+            StatusCode::CONFLICT,
+            "Payment",
+            "This team is within the free size, so there is nothing to pay for.",
+        );
+    }
     let back = format!("{}/teams/{}", app.config.public_url, team.id);
-    match billing
-        .checkout(&team.id, u32::try_from(seats).unwrap_or(u32::MAX), &back)
-        .await
-    {
+    let terms = format!("{}/terms", app.config.public_url);
+    match billing.checkout(&team.id, seats, &back, &terms).await {
         Ok(url) => Redirect::to(&url).into_response(),
         Err(_) => pages::message(
             None,
