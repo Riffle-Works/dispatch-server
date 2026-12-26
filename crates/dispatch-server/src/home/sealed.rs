@@ -73,12 +73,17 @@ fn create(ctx: &Ctx<'_>, parts: &Parts, p: &TeamParams) -> Result<Reply, RpcErro
 }
 
 fn hello(ctx: &Ctx<'_>, parts: &Parts, p: &HelloParams) -> Result<Reply, RpcError> {
+    // Every linked core asks each second and is nearly always up to date, so
+    // `n` decides inside the statement: SQLite reads the snapshot itself,
+    // often megabytes, only for a caller behind it. One statement, so no
+    // newer snapshot can land between the two.
     let snapshot: Option<(u64, String, i64)> = ctx.kernel.read(|conn| {
         project_team(conn, &p.project)?;
         Ok(conn
             .query_row(
-                "SELECT n, sealed, at_ms FROM hosted_snapshots WHERE project = ?1",
-                [&p.project],
+                "SELECT n, sealed, at_ms FROM hosted_snapshots
+                 WHERE project = ?1 AND (?2 < n OR ?2 = 0)",
+                (&p.project, i64::try_from(p.after).unwrap_or(i64::MAX)),
                 |r| {
                     Ok((
                         u64::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
@@ -91,7 +96,7 @@ fn hello(ctx: &Ctx<'_>, parts: &Parts, p: &HelloParams) -> Result<Reply, RpcErro
     })?;
     let mut reply = Reply::entries(Vec::new());
     let mut after = p.after;
-    if let Some((n, sealed, at_ms)) = snapshot.filter(|(n, ..)| p.after < *n || p.after == 0) {
+    if let Some((n, sealed, at_ms)) = snapshot {
         reply.value = Some(json!({ "n": n, "sealed": parse::<Value>(&sealed)?, "atMs": at_ms }));
         after = n;
     }
