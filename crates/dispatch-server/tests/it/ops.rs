@@ -143,6 +143,12 @@ async fn the_log_holds_no_payloads_tokens_or_secrets() {
     )
     .await
     .unwrap();
+    // A run is logged with its size, and as the refusal it stopped at.
+    let run = json!({ "changes": [
+        { "project": project, "sealed": sealed },
+        { "project": "PARAM-SECRET-4", "sealed": sealed },
+    ] });
+    link.call("sealed.submitMany", run).await.unwrap();
     let _ = link
         .call(
             "method.with\nnewline",
@@ -154,6 +160,10 @@ async fn the_log_holds_no_payloads_tokens_or_secrets() {
     let log = std::fs::read_to_string(&server.log).unwrap();
     assert!(log.contains("http method=GET path=/join/redacted"), "{log}");
     assert!(log.contains("method=sealed.submit"), "{log}");
+    let many = log.lines().find(|l| l.contains("method=sealed.submitMany"));
+    let many = many.expect("a line for the run");
+    assert!(many.contains("outcome=invalid_params"), "{many}");
+    assert!(many.ends_with("changes=2"), "{many}");
     assert!(log.contains("method=unknown"), "{log}");
     for secret in [
         token.as_str(),
