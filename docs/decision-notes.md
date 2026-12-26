@@ -33,15 +33,17 @@ them can be revisited.
   (`dispatch-server bridge`, with `dispatch-server login` for the token), so
   today's core links without any change.
 - **Limits:** a WebSocket message is at most 8 MiB (a sealed snapshot is the
-  largest); a connection sends 50 messages a second, 200 at once; an HTTP
-  body is at most 1 MiB; one address may call the sign-in, device, invite and
+  largest); a connection sends 50 messages a second, 200 at once, and each
+  change in a `sealed.submitMany` counts as a message (so a call holds at most
+  200, and is no way round the limit); an HTTP body is at most 1 MiB; one address may call the sign-in, device, invite and
   webhook paths 10 times a second, 60 at once. `DISPATCH_TRUST_PROXY=1`
   takes the address from `X-Forwarded-For` (set it behind Railway's edge, or
   every request shares one address).
 
 ## What the server checks
 
-- **Membership and signatures.** `sealed.submit`, `sealed.putSnapshot` and
+- **Membership and signatures.** `sealed.submit` (and each change in a
+  `sealed.submitMany`), `sealed.putSnapshot` and
   `runlog.append` must be signed by a device on the team's verified current
   device list; a snapshot cannot claim a position past the log's end. The
   server cannot open anything; it checks what it can so it stores no junk and
@@ -151,9 +153,9 @@ them can be revisited.
 - **Told, then paused, never deleted.** Past its seats or after a failed
   payment a team is told on its page and through `server.standing`; after 14
   days its cores can still read, export and change the device list, but
-  `sealed.create`, `sealed.submit`, `sealed.putSnapshot`, `runlog.append` and
-  `team.putInvite` are refused until it pays. A new team past its free seats
-  gets the same 14 days to subscribe.
+  `sealed.create`, `sealed.submit`, `sealed.submitMany`, `sealed.putSnapshot`,
+  `runlog.append` and `team.putInvite` are refused until it pays. A new team
+  past its free seats gets the same 14 days to subscribe.
 - **Stripe** through Checkout (subscription mode, `client_reference_id` and
   `subscription_data[metadata][team]` set to the team), the billing portal,
   and `POST /v1/subscriptions/<id>` with `items[0][quantity]` and

@@ -18,5 +18,6 @@ mod self_service;
 mod selfhost;
 mod signatures;
 mod storage;
+mod submit_many;
 mod support;
 mod website;

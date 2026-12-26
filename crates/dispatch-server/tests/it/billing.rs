@@ -81,6 +81,9 @@ async fn a_team_past_its_paid_seats_is_told_and_nothing_is_deleted() {
             .unwrap()
             .contains("nothing was deleted")
     );
+    let run = json!({ "changes": [{ "project": a.project, "sealed": second }] });
+    let paused = a.link.call("sealed.submitMany", run).await.unwrap_err();
+    assert_eq!(paused["data"]["kind"], "forbidden", "{paused}");
     let hello = a
         .link
         .call("sealed.hello", json!({ "project": a.project, "after": 0 }))
