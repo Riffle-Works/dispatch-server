@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use kernel::rpc::RpcError;
 use kernel::store::Migration;
-use keys::roster::Stored;
+use keys::roster::{self, Stored};
 use rusqlite::{Connection, OptionalExtension};
 use sequence::{Outcome, Rules, Sequencer, Stamp};
 use serde::{Deserialize, Serialize};
@@ -143,6 +143,19 @@ pub fn chain(conn: &Connection, team: &str) -> Result<Vec<Stored>, RpcError> {
     let mut stmt = conn.prepare("SELECT stored FROM hosted_roster WHERE team = ?1 ORDER BY n")?;
     let rows = stmt.query_map([team], |r| r.get::<_, String>(0))?;
     rows.map(|r| parse(&r?)).collect()
+}
+
+/// The hash of the last entry of the team's device list.
+pub fn head(conn: &Connection, team: &str) -> Result<Option<String>, RpcError> {
+    let last: Option<String> = conn
+        .query_row(
+            "SELECT stored FROM hosted_roster WHERE team = ?1 ORDER BY n DESC LIMIT 1",
+            [team],
+            |r| r.get(0),
+        )
+        .optional()?;
+    last.map(|text| roster::hash(&parse::<Stored>(&text)?.entry).map_err(|e| invalid(&e)))
+        .transpose()
 }
 
 /// Not found unless this home hosts `team`.
