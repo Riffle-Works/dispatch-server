@@ -10,6 +10,7 @@
 mod blind;
 pub mod export;
 mod line;
+mod many;
 pub mod presence;
 mod runlog;
 mod sealed;
@@ -27,6 +28,7 @@ use kernel::{CoreInfo, Kernel};
 use tokio::sync::broadcast;
 
 pub use line::{Fact, Line};
+pub use many::SUBMIT_MANY;
 pub use runlog::{RETENTION_MS, sweep as sweep_runs};
 pub use store::{Blind, BlindLogs};
 
@@ -103,6 +105,7 @@ impl Home {
         let mut table = MethodTable::new();
         blind::register(&mut table, &parts);
         sealed::register(&mut table, &parts);
+        many::register(&mut table, &parts);
         runlog::register(&mut table, &parts);
         line::register(&mut table, &parts);
         let info = CoreInfo {
