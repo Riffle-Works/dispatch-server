@@ -35,7 +35,7 @@ Without Docker: `cargo build --release --bin dispatch-server` and run
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | A GitHub OAuth app. Its callback URL is `<PUBLIC_URL>/auth/github/callback`, scope `read:user`.                          |
 | `LINEAR_CLIENT_ID` / `LINEAR_CLIENT_SECRET` | A Linear OAuth app (PKCE; the secret is optional). Redirect URI `<PUBLIC_URL>/auth/linear/callback`, scope `read`.        |
 | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` | Hosted billing only. Leave all unset to self-host: no billing, no seat limit.                         |
-| `DISPATCH_FREE_SEATS`                       | Seats a team has without paying, when billing is on. Default 0.                                                          |
+| `DISPATCH_FREE_SEATS`                       | The free team size, when billing is on: a team this big or smaller pays nothing, a bigger one pays for everyone. Default 0. |
 | `DISPATCH_SILENCE_MS`                       | How long a device may be quiet before the team's line marks it silent. Default 120000 (two minutes).                     |
 | `DISPATCH_DEV_LOGIN`                        | `1` offers a sign-in that asks no provider, for trying it locally. Ignored when `PUBLIC_URL` is `https://`.              |
 

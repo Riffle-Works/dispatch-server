@@ -41,6 +41,12 @@ impl Standing {
     }
 }
 
+/// The seats a subscription is charged for. A team no bigger than the free
+/// size pays for none; a bigger one pays for every member.
+pub fn billed_seats(members: u32, free_seats: u32) -> u32 {
+    if members <= free_seats { 0 } else { members }
+}
+
 /// Decide a team's standing at `now`. `over_since_ms` is when the team was
 /// first seen past its seats (the caller records it).
 pub fn standing(
@@ -92,6 +98,15 @@ mod tests {
             status_since_ms: Some(since),
             ..Record::default()
         }
+    }
+
+    #[test]
+    fn a_team_within_the_free_size_pays_for_none_and_a_bigger_one_for_all() {
+        assert_eq!(billed_seats(1, 3), 0);
+        assert_eq!(billed_seats(3, 3), 0);
+        assert_eq!(billed_seats(4, 3), 4);
+        // With no free seats, everyone is paid for.
+        assert_eq!(billed_seats(1, 0), 1);
     }
 
     #[test]

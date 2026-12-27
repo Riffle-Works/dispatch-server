@@ -6,6 +6,7 @@
 //!
 //! Docs: <https://docs.stripe.com/billing/subscriptions/quantities>,
 //! <https://docs.stripe.com/api/checkout/sessions/create>,
+//! <https://docs.stripe.com/payments/checkout/custom-components>,
 //! <https://docs.stripe.com/api/customer_portal/sessions/create>,
 //! <https://docs.stripe.com/api/subscriptions/cancel>.
 
@@ -73,23 +74,50 @@ struct Url {
     url: Option<String>,
 }
 
+/// What Checkout is asked for: a subscription for `seats` seats, with the
+/// terms linked above its pay button.
+fn checkout_form(
+    price: &str,
+    team: &str,
+    seats: u32,
+    return_url: &str,
+    terms_url: &str,
+) -> [(&'static str, String); 8] {
+    [
+        ("mode", "subscription".to_owned()),
+        ("line_items[0][price]", price.to_owned()),
+        ("line_items[0][quantity]", seats.max(1).to_string()),
+        ("client_reference_id", team.to_owned()),
+        ("subscription_data[metadata][team]", team.to_owned()),
+        (
+            "custom_text[submit][message]",
+            format!("By subscribing you accept the [terms of service]({terms_url})."),
+        ),
+        ("success_url", format!("{return_url}?paid=1")),
+        ("cancel_url", return_url.to_owned()),
+    ]
+}
+
+/// A new seat count for a subscription's item. Zero is sent as zero: the
+/// subscription stays and charges nothing.
+fn seats_form(item: &str, seats: u32) -> [(&'static str, String); 3] {
+    [
+        ("items[0][id]", item.to_owned()),
+        ("items[0][quantity]", seats.to_string()),
+        ("proration_behavior", "create_prorations".to_owned()),
+    ]
+}
+
 impl Billing for Stripe {
     fn checkout<'a>(
         &'a self,
         team: &'a str,
         seats: u32,
         return_url: &'a str,
+        terms_url: &'a str,
     ) -> Pending<'a, String> {
         Box::pin(async move {
-            let form = [
-                ("mode", "subscription".to_owned()),
-                ("line_items[0][price]", self.price.clone()),
-                ("line_items[0][quantity]", seats.max(1).to_string()),
-                ("client_reference_id", team.to_owned()),
-                ("subscription_data[metadata][team]", team.to_owned()),
-                ("success_url", format!("{return_url}?paid=1")),
-                ("cancel_url", return_url.to_owned()),
-            ];
+            let form = checkout_form(&self.price, team, seats, return_url, terms_url);
             self.post("/checkout/sessions", &form)
                 .await?
                 .url
@@ -117,14 +145,12 @@ impl Billing for Stripe {
         seats: u32,
     ) -> Pending<'a, ()> {
         Box::pin(async move {
-            let form = [
-                ("items[0][id]", item.to_owned()),
-                ("items[0][quantity]", seats.max(1).to_string()),
-                ("proration_behavior", "create_prorations".to_owned()),
-            ];
-            self.post(&format!("/subscriptions/{subscription}"), &form)
-                .await
-                .map(|_| ())
+            self.post(
+                &format!("/subscriptions/{subscription}"),
+                &seats_form(item, seats),
+            )
+            .await
+            .map(|_| ())
         })
     }
 
@@ -142,5 +168,40 @@ impl Billing for Stripe {
 
     fn webhook_secret(&self) -> &str {
         &self.webhook_secret
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field<'a>(form: &'a [(&str, String)], name: &str) -> &'a str {
+        form.iter()
+            .find(|(k, _)| *k == name)
+            .map_or("", |(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn checkout_links_the_terms_and_names_the_team_and_seats() {
+        let form = checkout_form(
+            "price_1",
+            "team_1",
+            4,
+            "https://dispatch.example/teams/team_1",
+            "https://dispatch.example/terms",
+        );
+        assert_eq!(
+            field(&form, "custom_text[submit][message]"),
+            "By subscribing you accept the [terms of service](https://dispatch.example/terms)."
+        );
+        assert_eq!(field(&form, "line_items[0][quantity]"), "4");
+        assert_eq!(field(&form, "client_reference_id"), "team_1");
+        assert_eq!(field(&form, "subscription_data[metadata][team]"), "team_1");
+    }
+
+    #[test]
+    fn a_team_that_pays_for_no_seats_is_set_to_zero_not_one() {
+        assert_eq!(field(&seats_form("si_1", 0), "items[0][quantity]"), "0");
+        assert_eq!(field(&seats_form("si_1", 5), "items[0][quantity]"), "5");
     }
 }

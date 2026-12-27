@@ -5,6 +5,10 @@ service (`terms.md`), written 2026-11-12 from this repository's code and docs
 and from `dispatch-core`'s spec and key design. **Neither is in force.** Both
 need Wyat's decisions below and a lawyer's review before they are published.
 
+On 2026-12-25 `terms.md` got proposed wording for its open items, marked
+**Proposed** below. A proposal is not a decision. `privacy.md` is unchanged,
+and its items are still open.
+
 The operator is Riffle Works LLC, a Michigan limited liability company
 (formed 2026-12-20). Placeholders in square brackets (`[ADDRESS]`,
 `[CONTACT EMAIL]`, `[EFFECTIVE DATE]`, `[GOVERNING LAW]`, and so on) are left
@@ -15,12 +19,15 @@ for those decisions.
 ### Both documents
 
 1. The address, contact email and effective date (the entity is decided:
-   Riffle Works LLC).
+   Riffle Works LLC). **Proposed in the terms:** hello@dispatch.foo. The
+   address and the date are still open.
 2. Minimum age (commonly 13, or 16 in parts of the EU), and whether the service
-   is for business use only.
+   is for business use only. **Proposed in the terms:** 18, for work or
+   business.
 3. How we notify users of changes, and how much notice. We keep no email
    address, so today the channels are the team page and what a core shows
-   from the server.
+   from the server. **Proposed in the terms:** the team page, and email to
+   paying teams, at least 30 days before a change that reduces rights.
 
 ### Privacy policy
 
@@ -79,24 +86,36 @@ for those decisions.
     `/terms` and `/privacy`, which serve these two files as written. Decide
     whether that is enough (versus a checkbox) once the drafts are final.
 19. Price per seat, currency, billing period, and sales tax or VAT.
+    **Proposed:** $15 a member a month in US dollars, $10 for 12 months for
+    the first five teams, tax added where the law requires it.
 20. Free seats (`DISPATCH_FREE_SEATS`, default 0) and whether there is a free
-    trial.
+    trial. **Proposed:** free up to 3 members, every member paid for from 4,
+    no trial. **Built:** a team within the free size is not offered Checkout,
+    and a subscribed team that drops to it is charged for no seats.
+    `DISPATCH_FREE_SEATS` must be set to 3 for this to match.
 21. Refunds, including prorated seats and a team deleted mid-period.
-22. How long a paused team's data is kept (same as 10).
+    **Proposed:** the first payment in full if asked within 14 days, then no
+    refund for part of a month.
+22. How long a paused team's data is kept (same as 10). **Proposed:** nothing
+    is deleted for not paying, as today.
 23. Additional prohibited uses (malware, sanctions) and an abuse-report
-    process.
+    process. **Proposed:** both named, reports to hello@dispatch.foo.
 24. What we may do with a team or account that breaks the terms, given that we
-    cannot inspect content.
+    cannot inspect content. **Proposed:** suspend it.
 25. Confirm `dispatch-core`'s license (Apache-2.0 in its repository) and
     whether the desktop app needs its own terms.
 26. Any uptime, backup or support commitment, for example for paying teams or a
-    dedicated instance.
+    dedicated instance. **Proposed:** none.
 27. Notice before shutting the service down, with export kept available.
+    **Proposed:** 60 days.
 28. The liability cap (the `[12]` months and `[AMOUNT]`), a customer
-    indemnity, and how consumer law limits these clauses.
+    indemnity, and how consumer law limits these clauses. **Proposed:** the
+    greater of 12 months' payments and $100, no indemnity.
 29. The notice and export window before ending a team's access, and what
-    happens to its data afterwards.
+    happens to its data afterwards. **Proposed:** 30 days to export where we
+    can, then deletion.
 30. Governing law, venue, arbitration and a class action waiver.
+    **Proposed:** Michigan law and courts, no arbitration clause or waiver.
 
 ## Facts the drafts rely on
 
