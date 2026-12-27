@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use super::Parts;
 use super::store::{
-    MIGRATIONS, Reply, bind_keys_device, chain, hosted, hosted_team, invalid, json, parse,
+    MIGRATIONS, Reply, bind_keys_device, chain, head, hosted, hosted_team, invalid, json, parse,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -35,6 +35,16 @@ struct HostParams {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TeamParams {
     pub team: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RosterParams {
+    team: String,
+    /// The hash of the last entry of the list the caller has. When the list
+    /// still ends there, the answer is that hash as `value`, and no entries.
+    #[serde(default)]
+    have: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -104,6 +114,25 @@ fn host(ctx: &Ctx<'_>, parts: &Parts, p: &HostParams) -> Result<Reply, RpcError>
         )?;
         bind_keys_device(w.conn(), ctx.caller.session_row(), &founder)?;
         Ok(Reply::value(Value::from(list.team.clone())))
+    })
+}
+
+/// The team's device list; or its head alone, when that is what the caller
+/// has.
+fn team_roster(ctx: &Ctx<'_>, p: &RosterParams) -> Result<Reply, RpcError> {
+    ctx.kernel.read(|conn| {
+        hosted(conn, &p.team)?;
+        if let Some(have) = &p.have
+            && head(conn, &p.team)?.as_ref() == Some(have)
+        {
+            return Ok(Reply::value(Value::from(have.clone())));
+        }
+        Ok(Reply::entries(
+            chain(conn, &p.team)?
+                .iter()
+                .map(|s| serde_json::to_value(s).unwrap_or_default())
+                .collect(),
+        ))
     })
 }
 
@@ -226,18 +255,7 @@ pub fn register(table: &mut MethodTable, parts: &Arc<Parts>) {
         method(
             "team.roster",
             "A hosted team's signed device list.",
-            |ctx, p: TeamParams| {
-                let entries = ctx.kernel.read(|conn| {
-                    hosted(conn, &p.team)?;
-                    chain(conn, &p.team)
-                })?;
-                Ok(Reply::entries(
-                    entries
-                        .iter()
-                        .map(|s| serde_json::to_value(s).unwrap_or_default())
-                        .collect(),
-                ))
-            },
+            |ctx, p: RosterParams| team_roster(ctx, &p),
         )
         .access(Access::Session),
     );

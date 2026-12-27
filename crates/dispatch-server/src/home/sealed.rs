@@ -27,8 +27,8 @@ struct HelloParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct SubmitParams {
-    project: String,
+pub(super) struct SubmitParams {
+    pub(super) project: String,
     sealed: Value,
 }
 
@@ -73,12 +73,17 @@ fn create(ctx: &Ctx<'_>, parts: &Parts, p: &TeamParams) -> Result<Reply, RpcErro
 }
 
 fn hello(ctx: &Ctx<'_>, parts: &Parts, p: &HelloParams) -> Result<Reply, RpcError> {
+    // Every linked core asks each second and is nearly always up to date, so
+    // `n` decides inside the statement: SQLite reads the snapshot itself,
+    // often megabytes, only for a caller behind it. One statement, so no
+    // newer snapshot can land between the two.
     let snapshot: Option<(u64, String, i64)> = ctx.kernel.read(|conn| {
         project_team(conn, &p.project)?;
         Ok(conn
             .query_row(
-                "SELECT n, sealed, at_ms FROM hosted_snapshots WHERE project = ?1",
-                [&p.project],
+                "SELECT n, sealed, at_ms FROM hosted_snapshots
+                 WHERE project = ?1 AND (?2 < n OR ?2 = 0)",
+                (&p.project, i64::try_from(p.after).unwrap_or(i64::MAX)),
                 |r| {
                     Ok((
                         u64::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
@@ -91,7 +96,7 @@ fn hello(ctx: &Ctx<'_>, parts: &Parts, p: &HelloParams) -> Result<Reply, RpcErro
     })?;
     let mut reply = Reply::entries(Vec::new());
     let mut after = p.after;
-    if let Some((n, sealed, at_ms)) = snapshot.filter(|(n, ..)| p.after < *n || p.after == 0) {
+    if let Some((n, sealed, at_ms)) = snapshot {
         reply.value = Some(json!({ "n": n, "sealed": parse::<Value>(&sealed)?, "atMs": at_ms }));
         after = n;
     }
@@ -110,7 +115,7 @@ fn hello(ctx: &Ctx<'_>, parts: &Parts, p: &HelloParams) -> Result<Reply, RpcErro
 /// Line up one sealed change. It must be signed by a device on the team's
 /// current device list: a removed device's changes, or a member's id named
 /// by someone else, stop here, not only at every other device.
-fn submit(ctx: &Ctx<'_>, parts: &Parts, p: &SubmitParams) -> Result<Reply, RpcError> {
+pub(super) fn line_up(ctx: &Ctx<'_>, parts: &Parts, p: &SubmitParams) -> Result<u64, RpcError> {
     let sealed = sealed_of(&p.sealed)?;
     ctx.kernel.read(|conn| {
         let team = project_team(conn, &p.project)?;
@@ -121,7 +126,7 @@ fn submit(ctx: &Ctx<'_>, parts: &Parts, p: &SubmitParams) -> Result<Reply, RpcEr
     })?;
     // A signed change says who made it, not who uploads it (any member can
     // relay one), so it binds no key device to this connection.
-    let n = parts.logs.with(&p.project, |log| {
+    parts.logs.with(&p.project, |log| {
         log.submit(
             &sealed.header.outer,
             &sealed.header.device,
@@ -129,8 +134,17 @@ fn submit(ctx: &Ctx<'_>, parts: &Parts, p: &SubmitParams) -> Result<Reply, RpcEr
             &p.sealed,
         )?;
         Ok(log.last())
-    })?;
-    parts.notify("sealed.lined", &json!({ "project": p.project, "n": n }));
+    })
+}
+
+/// Tell the team's connected devices that `project`'s log reaches `n`.
+pub(super) fn announce(parts: &Parts, project: &str, n: u64) {
+    parts.notify("sealed.lined", &json!({ "project": project, "n": n }));
+}
+
+fn submit(ctx: &Ctx<'_>, parts: &Parts, p: &SubmitParams) -> Result<Reply, RpcError> {
+    let n = line_up(ctx, parts, p)?;
+    announce(parts, &p.project, n);
     Ok(Reply::n(n))
 }
 

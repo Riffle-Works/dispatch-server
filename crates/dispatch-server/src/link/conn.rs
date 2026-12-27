@@ -15,7 +15,7 @@ use super::bucket::Bucket;
 use super::prove::{self, Challenge, Proof};
 use crate::accounts::Device;
 use crate::app::App;
-use crate::home::{Fact, Home, Notice};
+use crate::home::{Fact, Home, Notice, SUBMIT_MANY};
 use crate::log::{Field, line};
 
 /// Methods that change what the home stores. A team whose hosted service is
@@ -23,6 +23,7 @@ use crate::log::{Field, line};
 const CONTENT_WRITES: &[&str] = &[
     "sealed.create",
     "sealed.submit",
+    SUBMIT_MANY,
     "sealed.putSnapshot",
     "sealed.putAbout",
     "runlog.append",
@@ -34,6 +35,12 @@ fn home_method(method: &str) -> bool {
     ["team.", "sealed.", "runlog.", "line."]
         .iter()
         .any(|p| method.starts_with(p))
+}
+
+/// How many changes a `sealed.submitMany` carries; none for other methods.
+fn changes_in(method: &str, params: &Value) -> Option<u32> {
+    let changes = params.get("changes").filter(|_| method == SUBMIT_MANY)?;
+    Some(u32::try_from(changes.as_array()?.len()).unwrap_or(u32::MAX))
 }
 
 /// A method's answer: a result made here, or the home's whole response
@@ -127,7 +134,13 @@ impl Conn {
             Ok(request) => request,
             Err(bad) => return Step::Answer(Some(rpc::response_err(bad.id.as_ref(), &bad.error))),
         };
-        if !self.bucket.take(started) {
+        // A run of changes costs what they would cost one by one, so it is no
+        // way round the limit. More than a burst holds could never be paid
+        // for: it costs the whole burst, and `call` refuses it.
+        let changes = changes_in(&request.method, &request.params);
+        let burst = self.app.config.rate_burst;
+        let cost = changes.unwrap_or(1).clamp(1, burst.max(1));
+        if !self.bucket.take_many(cost, started) {
             let slow = RpcError::new(ErrorKind::Unavailable, "too many messages; slow down")
                 .hint("Wait a second and try again.");
             return Step::Answer(request.id.map(|id| rpc::response_err(Some(&id), &slow)));
@@ -145,30 +158,38 @@ impl Conn {
         self.seen(started);
         let method = request.method.clone();
         let outcome = self.call(&method, &text, request.params).await;
-        let kind = match &outcome {
-            Ok(_) => "ok",
-            Err(e) => e.kind.as_str(),
+        // A run that stopped at a refused change is logged as that refusal,
+        // as the change would be on its own.
+        let stopped = match &outcome {
+            Ok(Answered::Home(Some(a))) if changes.is_some() => a["result"].get("error"),
+            _ => None,
+        }
+        .map(RpcError::from_json);
+        let kind = match (&outcome, &stopped) {
+            (Err(e), _) | (_, Some(e)) => e.kind.as_str(),
+            _ => "ok",
         };
-        line(
-            "rpc",
-            &[
-                ("team", Field::Word(&self.device.team)),
-                (
-                    "method",
-                    Field::Word(if self.known(&method) {
-                        &method
-                    } else {
-                        "unknown"
-                    }),
-                ),
-                (
-                    "bytes",
-                    Field::Num(i64::try_from(text.len()).unwrap_or(i64::MAX)),
-                ),
-                ("outcome", Field::Word(kind)),
-                ("ms", Field::Num(self.app.clock.now() - started)),
-            ],
-        );
+        let mut fields = vec![
+            ("team", Field::Word(&self.device.team)),
+            (
+                "method",
+                Field::Word(if self.known(&method) {
+                    &method
+                } else {
+                    "unknown"
+                }),
+            ),
+            (
+                "bytes",
+                Field::Num(i64::try_from(text.len()).unwrap_or(i64::MAX)),
+            ),
+            ("outcome", Field::Word(kind)),
+            ("ms", Field::Num(self.app.clock.now() - started)),
+        ];
+        if let Some(n) = changes {
+            fields.push(("changes", Field::Num(n.into())));
+        }
+        line("rpc", &fields);
         let Some(id) = request.id else {
             return Step::Answer(None);
         };
@@ -233,6 +254,12 @@ impl Conn {
         }
         if CONTENT_WRITES.contains(&method) {
             self.app.may_write(&self.device.team)?;
+        }
+        let most = self.app.config.rate_burst;
+        if changes_in(method, &params).is_some_and(|n| n > most) {
+            return Err(RpcError::invalid_params(format!(
+                "at most {most} changes in one call"
+            )));
         }
         let home = self.home.clone();
         let caller = Caller::session(Transport::WebSocket, self.device.row);
