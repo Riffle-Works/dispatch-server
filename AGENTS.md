@@ -26,6 +26,8 @@ talk to this server is in `docs/core-changes.md`.
   and retention take values and return values.
 - **A test first for each documented behavior**, named for what it proves.
 - **Keep files small.** One concern per file; split before about 400 lines.
+- **Write in blood.** In anything people see, write as little as possible and
+  let the UI and design do the talking.
 - **No lint suppressions.** Fix what clippy finds.
 - **Tests never touch a real core or `~/.dispatch`.** Cores in tests get their
   own `DISPATCH_CORE_HOME` under `/tmp`; servers listen on 127.0.0.1 only.
